@@ -61,18 +61,24 @@ export async function handleRequest(request, { fetchAsset, next, options = {} })
   if (url.pathname.endsWith('.md')) {
     const res = await next();
     if (!res.ok) return res;
-    return markdownResponse(res, new URL(htmlPathFor(url.pathname), url), request.method, opts);
+    return markdownResponse(res, new URL(htmlPathFor(url.pathname), url), request.method, opts, res);
   }
 
-  if (prefersMarkdown(request.headers.get('accept'))) {
+  // The normal response comes first, so a Markdown request is redirected, or gets a 404, exactly
+  // when a browser would (e.g. /about -> /about/), and the Markdown only ever stands in for a page
+  // that answers 200 at this very URL (which is then also its canonical address).
+  const res = await next();
+  if (prefersMarkdown(request.headers.get('accept')) && res.ok && isHtml(res)) {
     for (const p of markdownCandidates(url.pathname)) {
       const asset = await fetchAsset(new URL(p, url));
-      if (asset.ok && !isHtml(asset)) return markdownResponse(asset, url, request.method, opts);
+      if (asset.ok && !isHtml(asset)) {
+        await res.body?.cancel();
+        return markdownResponse(asset, url, request.method, opts, res);
+      }
     }
     // No Markdown copy (e.g. a noindex page): fall through to the normal HTML.
   }
 
-  const res = await next();
   if (!opts.varyHtml || !isHtml(res)) return res;
   const out = new Response(res.body, res);
   appendVary(out.headers, 'Accept');
@@ -87,7 +93,9 @@ function appendVary(headers, value) {
   else if (!cur.split(',').some((v) => v.trim().toLowerCase() === value.toLowerCase() || v.trim() === '*')) headers.set('vary', `${cur}, ${value}`);
 }
 
-async function markdownResponse(asset, canonicalUrl, method, opts) {
+// `page` is the response a browser gets at this URL: headers that apply to the page as a whole
+// (HSTS, and X-Robots-Tag, e.g. noindex on preview hosts) carry over to its Markdown copy.
+async function markdownResponse(asset, canonicalUrl, method, opts, page) {
   const text = await asset.text();
   const headers = new Headers();
   headers.set('content-type', 'text/markdown; charset=utf-8');
@@ -96,8 +104,12 @@ async function markdownResponse(asset, canonicalUrl, method, opts) {
   headers.set('x-content-type-options', 'nosniff');
   headers.set('link', `<${canonicalUrl.origin}${canonicalUrl.pathname}>; rel="canonical"`);
   if (opts.contentSignal) headers.set('content-signal', opts.contentSignal);
-  for (const h of ['cache-control', 'etag', 'last-modified', 'strict-transport-security']) {
+  for (const h of ['cache-control', 'etag', 'last-modified']) {
     const v = asset.headers.get(h);
+    if (v) headers.set(h, v);
+  }
+  for (const h of ['strict-transport-security', 'x-robots-tag']) {
+    const v = page.headers.get(h) || asset.headers.get(h);
     if (v) headers.set(h, v);
   }
   if (!headers.has('cache-control')) headers.set('cache-control', 'public, max-age=0, must-revalidate');

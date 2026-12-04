@@ -6,7 +6,7 @@ import { parseHTML, compileSelector, find, findAll, textContent } from './html.m
 
 export const DEFAULT_SKIP = [
   'script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'video', 'audio',
-  'map', 'dialog', 'form', 'input', 'select', 'textarea', 'button', 'label', 'nav', 'link', 'meta',
+  'map', 'dialog', 'form', 'input', 'select', 'textarea', 'button', 'label', 'legend', 'nav', 'link', 'meta',
   '[hidden]', '[aria-hidden=true]', '.sr-only', '.visually-hidden', '.screen-reader-text', '.skip-link',
   '[data-agent-markdown=skip]',
 ];
@@ -20,7 +20,13 @@ const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'body', 'cap
 const SEPARABLE = new Set(['span', 'div', 'p', 'small', 'time', 'bdi', 'strong', 'b', 'em', 'i', 'a', 'img', 'code']);
 
 const LAYOUT = new Set(['span', 'div', 'p']);
+// Wrappers that CSS often displays on their own line or with a gap.
+const STYLED = new Set(['span', 'div', 'p', 'small', 'time']);
 const isEl = (n) => n && n.type === 'element';
+// An element exposed to assistive technology as an image, other than <img>/<svg> (e.g. a rating dot
+// in a table: <span class="dot" role="img" aria-label="Primary emphasis">): its label is its text.
+const imgRoleLabel = (n) => (isEl(n) && n.tag !== 'img' && (n.attrs.role || '').trim().toLowerCase() === 'img' ? clean(n.attrs['aria-label']) : '');
+const isBlock = (n) => isEl(n) && BLOCK.has(n.tag) && !imgRoleLabel(n);
 
 export function htmlToMarkdown(html, options = {}) {
   const doc = parseHTML(html);
@@ -78,7 +84,7 @@ function frontMatter(meta, extra = {}) {
   return lines.length ? `---\n${lines.join('\n')}\n---\n\n` : '';
 }
 
-const clean = (s) => String(s || '').replace(/[\s\u00a0]+/g, ' ').trim();
+const clean = (s) => String(s || '').replace(/\u00ad/g, '').replace(/[\s\u00a0]+/g, ' ').trim();
 
 // ---------------------------------------------------------------------------------------
 // Block rendering: walk children, grouping inline runs into paragraphs.
@@ -94,7 +100,7 @@ function renderBlocks(node, ctx) {
   };
   for (const c of node.children) {
     if (isEl(c) && ctx.skip(c)) continue;
-    if (isEl(c) && BLOCK.has(c.tag)) {
+    if (isBlock(c)) {
       flush();
       const b = renderBlock(c, ctx);
       if (b && b.trim()) out.push(b);
@@ -166,7 +172,7 @@ function renderLi(li, ctx) {
   const flush = () => { if (run.length) { const t = inlineText(run, ctx); if (t) out.push(t); run = []; } };
   for (const c of li.children) {
     if (isEl(c) && ctx.skip(c)) continue;
-    if (isEl(c) && BLOCK.has(c.tag)) {
+    if (isBlock(c)) {
       flush();
       const b = c.tag === 'p' || c.tag === 'div' ? renderBlocks(c, ctx) : renderBlock(c, ctx);
       if (b && b.trim()) out.push(b);
@@ -184,7 +190,16 @@ function renderDl(n, ctx) {
     for (const c of node.children) {
       if (!isEl(c) || ctx.skip(c)) continue;
       if (c.tag === 'dt') term = flat(c, ctx);
-      else if (c.tag === 'dd') { const d = flat(c, ctx); items.push(term ? `- **${trimColon(term)}:** ${d}` : `- ${d}`); }
+      else if (c.tag === 'dd') {
+        const label = term ? `**${trimColon(term)}:**` : '';
+        const blocks = renderLi(c, ctx);
+        if (find(c, (x) => x.tag === 'ul' || x.tag === 'ol')) {
+          items.push(label ? `- ${label}\n${blocks.split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}` : blocks);
+        } else {
+          const d = flat(c, ctx);
+          items.push(label ? `- ${label} ${d}` : `- ${d}`);
+        }
+      }
       else if (c.tag === 'div' || c.tag === 'template') visit(c); // <dl><div><dt/><dd/></div></dl>
     }
   };
@@ -255,20 +270,27 @@ function inlineText(nodes, ctx) {
 }
 
 function inline(n, ctx, prev) {
-  if (n.type === 'text') return n.text.replace(/[\s]+/g, ' ').replace(/\u00a0/g, ' ');
-  if (!isEl(n) || ctx.skip(n)) return '';
+  if (n.type === 'text') return n.text.replace(/\u00ad/g, '').replace(/[\s]+/g, ' ').replace(/\u00a0/g, ' ');
+  if (!isEl(n)) return '';
+  // A dropped element (e.g. an aria-hidden " · " separator) still separates the words around it.
+  if (ctx.skip(n)) return /^\s|\s$/.test(textContent(n)) ? ' ' : '';
   let s = inlineEl(n, ctx);
   // Separate adjacent element siblings that would otherwise glue words together.
   if (s && prev && isEl(prev) && SEPARABLE.has(prev.tag) && SEPARABLE.has(n.tag) && !ctx.skip(prev) && /^\S/.test(s)) {
     // Two layout wrappers in a row (label + value, title + summary) read best with a dash.
     const layout = LAYOUT.has(prev.tag) && LAYOUT.has(n.tag) && /[^\s.:;,!?…—–-]$/.test(inlineEl(prev, ctx).trim());
     s = layout ? ` — ${s}` : ` ${s}`;
+  } else if (s && prev && prev.type === 'text' && STYLED.has(n.tag) && n.attrs.class && /[\p{L}\p{N}]$/u.test(prev.text) && /^[\p{L}\p{N}]/u.test(s)) {
+    // Text followed by a styled wrapper that CSS shows apart ("Title<span class="date">As of…</span>").
+    s = ` ${s}`;
   }
   return s;
 }
 
 function inlineEl(n, ctx) {
   const kids = () => n.children.map((c, i) => inline(c, ctx, n.children[i - 1])).join('');
+  const label = imgRoleLabel(n);
+  if (label) return label;
   switch (n.tag) {
     case 'br': return '\u0000';
     case 'wbr': return '';
@@ -285,7 +307,7 @@ function inlineEl(n, ctx) {
       if (!t) return '';
       if (!href || /^(javascript|data):/i.test(href)) return t;
       const url = href.startsWith('#') ? href : abs(href, ctx.base);
-      return `[${t.replace(/([[\]])/g, '\\$1')}](${url.replace(/[()\s]/g, (c) => encodeURIComponent(c))})`;
+      return `[${escapeLinkText(t)}](${url.replace(/[()\s]/g, (c) => encodeURIComponent(c))})`;
     }
     case 'strong': case 'b': return wrap(kids(), '**');
     case 'em': case 'i': case 'cite': case 'dfn': return wrap(kids(), '*');
@@ -303,6 +325,11 @@ function inlineEl(n, ctx) {
       if (BLOCK.has(n.tag)) return ` ${kids()} `;
       return kids();
   }
+}
+
+// Escape brackets in link text, but leave an image inside the link (`[![alt](src)](href)`) intact.
+function escapeLinkText(t) {
+  return t.split(/(!\[[^\]]*\]\([^)\s]*\))/).map((part, i) => (i % 2 ? part : part.replace(/([[\]])/g, '\\$1'))).join('');
 }
 
 function wrap(t, mark) {
