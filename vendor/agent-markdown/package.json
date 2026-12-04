@@ -1,0 +1,33 @@
+{
+  "name": "agent-markdown",
+  "version": "1.0.1",
+  "description": "Markdown for Agents for static sites on Cloudflare Pages and Workers: build-time Markdown copies, llms.txt, and Accept: text/markdown content negotiation. No dependencies.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "bin": {
+    "agent-markdown": "bin/agent-markdown.mjs"
+  },
+  "exports": {
+    ".": "./src/generate.mjs",
+    "./convert": "./src/to-markdown.mjs",
+    "./runtime": "./src/runtime.mjs",
+    "./pages": "./pages.mjs",
+    "./worker": "./worker.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "pages.mjs",
+    "worker.mjs",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "vendor": "node scripts/vendor.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}

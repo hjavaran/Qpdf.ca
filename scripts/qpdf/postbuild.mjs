@@ -26,6 +26,7 @@ import {
 import { TOOLS } from '../../src/data/tools.mjs';
 import { loadGuides, ROOT } from './guides.mjs';
 import { buildLlmsTxt, buildLlmsFullTxt } from './llms.mjs';
+import { generate } from '../../vendor/agent-markdown/src/generate.mjs';
 
 const DIST = path.join(ROOT, 'dist');
 const MAX_FILE = 25 * 1024 * 1024; // 26,214,400 bytes
@@ -423,6 +424,34 @@ fs.writeFileSync(swPath, sw);
 
 // Vite's manifest is a build artefact, not something to publish.
 fs.rmSync(path.join(DIST, '.vite'), { recursive: true, force: true });
+
+// ── 5a. Markdown for AI agents (vendor/agent-markdown) ────────────────────
+// Writes a Markdown copy of every indexable page (/merge-pdf/ → /merge-pdf/index.md),
+// links it from each page's <head>, and writes _routes.json so that only page requests
+// run functions/_middleware.js, which answers `Accept: text/markdown` with that copy.
+// llms.txt and llms-full.txt above are kept (the package never overwrites them).
+// The tool apps (upload areas, settings, modals) are left out of the Markdown; the
+// landing copy, guides and site pages are kept.
+generate({
+  dir: DIST,
+  origin: SITE.url,
+  pagesRoutes: true,
+  exclude: ['/pdfjs-viewer/**', '/pdfjs-annotation-viewer/**'],
+  routesExclude: ['/pdfjs-viewer/*', '/pdfjs-annotation-viewer/*'],
+  skip: [
+    '.qp-skip', // "Skip to content" link
+    '.qp-toc', // "On this page" sidebar
+    'div.min-h-screen', // tool app containers (#uploader and similar)
+    '.fixed.inset-0', // modals: processing, alerts, FAQ…
+    '#app',
+    '#editor-panel',
+    '#workflow-app',
+    '#text-editor-app',
+    '#modal-container',
+    'div.flex-col.flex-1.overflow-hidden', // PDF Multi Tool workspace
+  ],
+  log,
+});
 
 // ── 6. Cloudflare Pages limits ────────────────────────────────────────────
 const finalFiles = walk(DIST);

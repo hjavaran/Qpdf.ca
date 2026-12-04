@@ -18,6 +18,10 @@ never uploaded. It is a static site designed for Cloudflare Pages.
 - AI-agent friendly: `/llms.txt` (curated summary) and `/llms-full.txt` (every
   tool and guide in full), generated from the tool registry and guides by
   `scripts/qpdf/llms.mjs`; robots.txt explicitly welcomes AI crawlers.
+- Markdown for AI agents: every page also has a clean Markdown copy
+  (`/merge-pdf/` → `/merge-pdf/index.md`), served at the normal page URL to
+  clients that send `Accept: text/markdown` (`functions/_middleware.js`, using
+  the vendored `vendor/agent-markdown` package). Browsers get the same HTML.
 
 Further reading: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) ·
 [docs/cloudflare-r2.md](docs/cloudflare-r2.md) ·
@@ -88,6 +92,7 @@ npm run test:e2e
 | `scripts/qpdf/` | Build pipeline: `copy-engines`, `prebuild`, `context`, `postbuild`, `check-dist`, `serve-dist` |
 | `public/sw.js` | Service worker (caches Qpdf's own software only) |
 | `cloudflare/` | R2 upload script and CORS policy for the LibreOffice engine |
+| `functions/_middleware.js`, `vendor/agent-markdown/` | Markdown for AI agents (Pages Function; the vendored package is a copy from the private `agent-markdown` repo, not edited here) |
 | `tests/` | Synthetic fixtures generator and the E2E harness |
 
 ## How the build works
