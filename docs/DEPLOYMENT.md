@@ -1,8 +1,9 @@
 # Deploying Qpdf to Cloudflare Pages
 
 Qpdf is a static site. Cloudflare Pages builds it from GitHub and serves it
-from `dist/`. No Workers, Functions, databases or paid services are required
-for the core site. Status on 2026-11-05: **live at https://qpdf.ca**, built by
+from `dist/`. No Workers, databases or paid services are required for the core
+site; one small Pages Function (`functions/_middleware.js`) serves the Markdown
+copies of pages to AI agents (see below). Status on 2026-11-05: **live at https://qpdf.ca**, built by
 Cloudflare Pages from the `main` branch (verified: `/sitemap.xml` and
 `/robots.txt` return 200 with valid content; the sitemap matches a local build).
 
@@ -99,7 +100,32 @@ Do **not** add a `wrangler.toml` to the repository: when Pages finds one it uses
 `[vars]` and ignores the dashboard's environment variables (this silently disabled the contact form
 and analytics keys). Build settings and variables live in the Cloudflare dashboard.
 
+## Markdown for AI agents
+
+`scripts/qpdf/postbuild.mjs` calls the vendored `agent-markdown` package
+(`vendor/agent-markdown/`, a copy of the private `hjavaran/agent-markdown` repo;
+update it with `node ../agent-markdown/scripts/vendor.mjs .`, never edit it here).
+It writes `<page>/index.md` next to every indexable page, adds
+`<link rel="alternate" type="text/markdown">` to each page's head, and writes
+`dist/_routes.json` so that only page URLs run the Function; assets, engines,
+images, fonts, `sw.js`, `llms.txt` and the PDF.js viewers are served without it.
+`functions/_middleware.js` answers `Accept: text/markdown` with the Markdown copy
+(`content-type: text/markdown`, `vary: Accept`, `x-markdown-tokens`,
+`content-signal`). Browsers get the same HTML and headers as before, plus
+`Vary: Accept`. `public/sw.js` ignores that `Vary` header when it serves pages
+offline.
+
+```bash
+curl -sI -H "Accept: text/markdown" https://qpdf.ca/compress-pdf/
+```
+
 ## Costs
+
+Page requests (not assets) run the Markdown Function, so they count toward the
+Workers request allowance (Free plan: 100,000 a day, shared with any Workers on
+the account). Keep **Settings → Runtime → Fail open / closed** on **Fail open**
+so that, if the allowance runs out, pages are still served as static files
+(only the Markdown negotiation stops until midnight UTC).
 
 The core site fits Cloudflare's free tier: static asset requests and bandwidth
 on Pages are free, and the build (~1.5 minutes) is far below the monthly build

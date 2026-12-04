@@ -106,9 +106,12 @@ async function networkFirst(request) {
     if (res.ok && res.type === 'basic') cache.put(request, res.clone()).catch(() => undefined);
     return res;
   } catch (err) {
+    // ignoreVary: pages are served with `Vary: Accept` (Markdown for AI agents),
+    // but pages warmed for offline use are stored without an Accept header. The
+    // browser never asks for Markdown, so this cache never holds any.
     const hit =
-      (await cache.match(request, { ignoreSearch: true })) ||
-      (request.mode === 'navigate' ? await cache.match('/') : undefined);
+      (await cache.match(request, { ignoreSearch: true, ignoreVary: true })) ||
+      (request.mode === 'navigate' ? await cache.match('/', { ignoreVary: true }) : undefined);
     if (hit) return hit;
     throw err;
   }
