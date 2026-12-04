@@ -1,0 +1,62 @@
+# Qpdf.ca
+
+> Free, private PDF tools that run in your browser. Compress, merge, split, convert, sign and edit PDFs without uploading your documents. Files are processed on the user's own device with JavaScript and WebAssembly, so they never leave it. No sign-up. Built in Vancouver, BC, on open-source software (based on BentoPDF, AGPL-3.0).
+
+Qpdf.ca is aimed at anyone handling sensitive documents — including law firms, regulated immigration consultants (RCICs) and people preparing IRCC or court filings — who need PDF tools that do not send files to a server. The site has more than 100 tools across compressing, merging and splitting, organizing pages, editing, converting to and from PDF, and security. Source code: https://github.com/hjavaran/Qpdf.ca
+
+## Popular tools
+
+- [Compress PDF](https://qpdf.ca/compress-pdf/): Shrink PDF files to a chosen quality or target size, in the browser.
+- [Merge PDF](https://qpdf.ca/merge-pdf/): Combine PDFs into one document, reorder files or pages, keep bookmarks.
+- [Split PDF](https://qpdf.ca/split-pdf/): Split by page range, every N pages, odd/even pages or bookmarks.
+- [Extract PDF Pages](https://qpdf.ca/extract-pdf-pages/): Save selected pages as a new PDF.
+- [Reorder PDF Pages](https://qpdf.ca/reorder-pdf-pages/): Rearrange, duplicate and delete pages with drag and drop.
+- [Delete PDF Pages](https://qpdf.ca/delete-pdf-pages/): Remove blank, duplicate or unwanted pages.
+- [Rotate PDF](https://qpdf.ca/rotate-pdf/): Rotate pages and save the change permanently.
+- [Remove Blank Pages](https://qpdf.ca/remove-blank-pages/): Find and remove blank pages from scanned PDFs.
+- [Fix Page Size](https://qpdf.ca/fix-page-size/): Resize mixed-size pages to Letter, Legal or A4.
+- [Edit PDF](https://qpdf.ca/edit-pdf/): Highlight, comment, draw, add text, shapes and images, and redact.
+- [Add Page Numbers](https://qpdf.ca/add-page-numbers-to-pdf/): Add page numbers with a chosen position, format and start number.
+- [Watermark PDF](https://qpdf.ca/watermark-pdf/): Add a text or image watermark such as DRAFT or CONFIDENTIAL.
+- [JPG to PDF](https://qpdf.ca/jpg-to-pdf/): Convert JPG images into one PDF.
+- [PDF to JPG](https://qpdf.ca/pdf-to-jpg/): Convert PDF pages to JPG images.
+- [Sign PDF](https://qpdf.ca/sign-pdf/): Draw, type or upload a signature and place it on a PDF.
+- [Password Protect PDF](https://qpdf.ca/password-protect-pdf/): Add AES-256 password protection and permissions.
+- [Unlock PDF](https://qpdf.ca/unlock-pdf/): Remove the password from a PDF you are authorized to open.
+- [Flatten PDF](https://qpdf.ca/flatten-pdf/): Flatten form fields and annotations into the page.
+- [Remove PDF Metadata](https://qpdf.ca/remove-pdf-metadata/): Strip author, software, date and XMP metadata before sharing.
+- [Redact PDF](https://qpdf.ca/redact-pdf/): Remove sensitive text, images and drawings from the page content.
+- [OCR PDF](https://qpdf.ca/ocr-pdf/): Make scanned PDFs searchable; English and French OCR in the browser.
+- [All tools](https://qpdf.ca/tools/): The full list of tools by category.
+
+## Guides
+
+- [How to check whether a PDF tool uploads your files](https://qpdf.ca/guides/check-if-pdf-tool-uploads-files/)
+- [How to make a PDF smaller without ruining it](https://qpdf.ca/guides/make-a-pdf-smaller/)
+- [How to permanently redact a PDF](https://qpdf.ca/guides/permanent-pdf-redaction/)
+- [PDF metadata, comments and hidden information: disclosure checklist](https://qpdf.ca/guides/pdf-metadata-disclosure-checklist/)
+- [IRCC PDF upload limits](https://qpdf.ca/guides/ircc-pdf-upload-limits/)
+- [How to compress bank statements and supporting PDFs for IRCC](https://qpdf.ca/guides/compress-bank-statements-ircc/)
+- [How to merge multiple documents for one IRCC upload field](https://qpdf.ca/guides/merge-documents-ircc/)
+- [IRCC PDF validation and 2D barcodes: what not to change](https://qpdf.ca/guides/ircc-pdf-validation-barcodes/)
+- [IRCC PDF "Please wait" error: open the form correctly](https://qpdf.ca/guides/ircc-pdf-please-wait-error/)
+- [RCIC document privacy checklist for client PDFs](https://qpdf.ca/guides/rcic-client-pdf-privacy/)
+- [Preparing PDF exhibits and application records](https://qpdf.ca/guides/prepare-pdf-exhibits/)
+- [Bates numbering PDFs without Adobe Acrobat Pro](https://qpdf.ca/guides/bates-numbering-without-adobe/)
+- [BC Supreme Court PD-72 PDF checklist](https://qpdf.ca/guides/bc-supreme-court-pd72-pdf/)
+- [Federal Court e-filing PDF requirements](https://qpdf.ca/guides/federal-court-pdf-efiling/)
+- [Ontario Court of Appeal PDF filing](https://qpdf.ca/guides/ontario-court-of-appeal-pdf/)
+- [All guides](https://qpdf.ca/guides/)
+
+## About
+
+- [How Qpdf.ca keeps PDFs private](https://qpdf.ca/privacy/): How processing works in the browser, what is and is not sent over the network, and how to verify it offline.
+- [About](https://qpdf.ca/about/): Why Qpdf.ca exists and who built it.
+- [Contact](https://qpdf.ca/contact/): Questions, feedback and support.
+- [Site index](https://qpdf.ca/site-index/): Every page on the site.
+
+## Optional
+
+- [Privacy policy](https://qpdf.ca/privacy-policy/)
+- [Terms of use](https://qpdf.ca/terms/)
+- [Open-source licences](https://qpdf.ca/licenses/)
