@@ -136,6 +136,7 @@ export function loadGuides({ includeDrafts = false } = {}) {
       toc: (env.toc || []).filter((h) => h.level === 2),
       showToc: data.toc !== false && (env.toc || []).filter((h) => h.level === 2).length >= 3,
       readingMinutes: Math.max(1, Math.round(words / 220)),
+      markdown: body,
       html,
     });
   }

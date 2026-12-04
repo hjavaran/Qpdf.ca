@@ -15,6 +15,9 @@ never uploaded. It is a static site designed for Cloudflare Pages.
 - Every processing engine is self-hosted — no third-party CDN requests.
 - Technical SEO: one landing page per tool, canonical URLs on `https://qpdf.ca`,
   sitemap, robots.txt, site index, structured data, guides content system.
+- AI-agent friendly: `/llms.txt` (curated summary) and `/llms-full.txt` (every
+  tool and guide in full), generated from the tool registry and guides by
+  `scripts/qpdf/llms.mjs`; robots.txt explicitly welcomes AI crawlers.
 
 Further reading: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) ·
 [docs/cloudflare-r2.md](docs/cloudflare-r2.md) ·

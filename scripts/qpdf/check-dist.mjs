@@ -131,6 +131,23 @@ const robots = fs.readFileSync(path.join(DIST, 'robots.txt'), 'utf8');
 if (!robots.includes(`Sitemap: ${SITE}/sitemap.xml`)) err('robots.txt: sitemap reference missing');
 if (/Disallow:\s*\/\s*$/m.test(robots)) err('robots.txt: disallows everything');
 
+// llms.txt / llms-full.txt: present, well-formed, and every link on this site resolves.
+for (const name of ['llms.txt', 'llms-full.txt']) {
+  const file = path.join(DIST, name);
+  if (!fs.existsSync(file)) {
+    err(`${name}: missing`);
+    continue;
+  }
+  const txt = fs.readFileSync(file, 'utf8');
+  if (!/^# .+\n\n> .+/.test(txt)) err(`${name}: must start with an H1 and a blockquote summary`);
+  for (const m of txt.matchAll(/\]\((https:\/\/[^)\s]+)\)/g)) {
+    if (!m[1].startsWith(SITE + '/')) continue;
+    const p = m[1].slice(SITE.length).split(/[?#]/)[0];
+    if (!exists(p) && !redirects.has(p)) err(`${name}: broken link ${m[1]}`);
+  }
+}
+if (!robots.includes(`${SITE}/llms.txt`)) err('robots.txt: llms.txt reference missing');
+
 // Output scan: upstream branding and third-party runtime hosts in our code
 const BRAND_RE = /bentopdf\.com|bentopdf-cors-proxy|api\.github\.com\/repos\/alam00000/;
 const HOST_RE = /https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|rawcdn\.githack\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)/;
