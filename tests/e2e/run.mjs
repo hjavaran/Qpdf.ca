@@ -13,7 +13,7 @@
 // a document has been selected.
 
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,13 @@ const pdfinfo = (f) => {
   return { pages: Number(get('Pages')), encrypted: get('Encrypted'), author: get('Author'), title: get('Title'), raw: out };
 };
 const pdftext = (f) => sh('pdftotext', ['-layout', f, '-']);
+// Output that loads but whose streams cannot be decoded makes pdftotext print
+// "Syntax Error ... Unknown compression method" (stderr) and lose the text.
+const expectReadableText = (f) => {
+  const r = spawnSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' });
+  if (/Syntax Error/.test(r.stderr)) throw new Error(`unreadable streams: ${r.stderr.trim().split('\n')[0]}`);
+  if (!/QPDF Test Document/.test(r.stdout)) throw new Error('text lost');
+};
 const py = (code) => sh('python3', ['-c', code]);
 const STATIC = /^\/(assets|wasm|vendor|pdfjs-viewer|pdfjs-annotation-viewer|images|locales|workers|libreoffice-wasm)\/|^\/(qpdf\.wasm|sRGB_IEC61966-2-1_no_black_scaling\.icc|favicon\.ico|site\.webmanifest|offline-manifest\.json|build-assets\.json|sw\.js|config\.json|theme-init\.js)$/;
 
@@ -181,6 +188,16 @@ const expectPages = (n) => (f) => {
   if (i.pages !== n) throw new Error(`expected ${n} pages, got ${i.pages}`);
   return `${n} pages`;
 };
+// Images listed by pdfimages: page, colour space, bits per component, encoding.
+const bwImages = (f) =>
+  sh('pdfimages', ['-list', f])
+    .split('\n')
+    .slice(2)
+    .filter((l) => l.trim())
+    .map((l) => {
+      const c = l.trim().split(/\s+/);
+      return { page: c[0], width: c[3], height: c[4], color: c[5], bpc: c[7], enc: c[8] };
+    });
 const resultText = async (page) => ((await page.locator('#qp-compress-result').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 // Qpdf.ca downloads the result automatically; just wait for the results view.
 const clickDownload = async (page) => {
@@ -243,12 +260,169 @@ const TESTS = [
     },
   },
   { name: 'compress offline', slug: 'compress-pdf', files: ['image-heavy.pdf'], offline: true, after: clickDownload, validate: expectPages(4) },
+  (() => {
+    // "Make it smaller" on the result view re-runs the same file at High
+    // without selecting it again; the second download must be smaller.
+    let second = null;
+    return {
+      name: 'compress make it smaller (re-run)',
+      slug: 'compress-pdf',
+      files: ['scanned.pdf'],
+      after: async (page) => {
+        await clickDownload(page);
+        const smaller = page.locator('#qp-compress-smaller');
+        if ((await smaller.textContent()).trim() !== 'Make it smaller — High') throw new Error(`button says "${await smaller.textContent()}"`);
+        const dl2 = page.waitForEvent('download', { timeout: 180000 });
+        await smaller.dblclick(); // a double click must start only one run
+        const d = await dl2;
+        second = path.join(ART, 'compress_make_it_smaller_second.pdf');
+        await d.saveAs(second);
+        await page.locator('.qp-res-level', { hasText: 'High (Smaller Files)' }).waitFor({ timeout: 30000 });
+        await page.waitForTimeout(1500); // no second re-run download may follow
+      },
+      validate: async (f, page) => {
+        expectPages(3)(f);
+        expectPages(3)(second);
+        const a = fs.statSync(f).size, b = fs.statSync(second).size;
+        if (!(b < a)) throw new Error(`High (${b}) not smaller than Medium (${a})`);
+        const sharper = (await page.locator('#qp-compress-sharper').textContent()).trim();
+        if (sharper !== 'Make it sharper — Medium') throw new Error(`sharper button says "${sharper}"`);
+        return `Medium ${(a / 1024).toFixed(0)} KB → High ${(b / 1024).toFixed(0)} KB on the same file; "${sharper}" offered`;
+      },
+    };
+  })(),
+  {
+    name: 'compress restricted (left untouched)',
+    slug: 'compress-pdf',
+    files: ['restricted.pdf'],
+    noDownload: true,
+    validate: async (_f, page) => {
+      await page.locator('#alert-modal:not(.hidden)').waitFor({ timeout: 60000 });
+      const msg = (await page.locator('#alert-modal').textContent()).replace(/\s+/g, ' ').trim();
+      if (!/permission restrictions/.test(msg) || !/Override content protection/.test(msg)) throw new Error(`unexpected: ${msg.slice(0, 160)}`);
+      return `left untouched with warning: "${msg.slice(0, 110)}"`;
+    },
+  },
+  {
+    name: 'compress restricted with override',
+    slug: 'compress-pdf',
+    files: ['restricted.pdf'],
+    prepare: async (page) => {
+      await page.locator('.qp-lvl[data-value="custom"]').click();
+      await page.locator('#override-protection').check();
+    },
+    after: clickDownload,
+    validate: async (f, page) => {
+      expectPages(3)(f);
+      const enc = pdfinfo(f).encrypted;
+      if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      expectReadableText(f);
+      const text = await resultText(page);
+      if (!/permission restrictions .* were removed/.test(text)) throw new Error(`no removal note: ${text.slice(0, 160)}`);
+      return 'restrictions removed and said so; text readable';
+    },
+  },
+  {
+    name: 'compress restricted black and white with override',
+    slug: 'compress-pdf',
+    files: ['restricted.pdf'],
+    prepare: async (page) => {
+      await page.locator('#bw-scan').check();
+      await page.locator('.qp-lvl[data-value="custom"]').click();
+      await page.locator('#override-protection').check();
+    },
+    after: clickDownload,
+    validate: async (f) => {
+      expectPages(3)(f);
+      const enc = pdfinfo(f).encrypted;
+      if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      expectReadableText(f);
+      return 'restrictions removed; text readable';
+    },
+  },
+  ...[false, true].map((bw) => ({
+    name: `compress password-protected${bw ? ' black and white' : ''}`,
+    slug: 'compress-pdf',
+    files: ['encrypted.pdf'],
+    prepare: async (page) => {
+      await page.locator('input[type="password"]').first().fill('test-pass-123');
+      await page.waitForTimeout(2000); // the password is checked as it is typed
+      if (bw) await page.locator('#bw-scan').check();
+    },
+    after: clickDownload,
+    validate: async (f) => {
+      expectPages(3)(f);
+      const enc = pdfinfo(f).encrypted;
+      if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      expectReadableText(f);
+      return 'unlocked; text readable';
+    },
+  })),
   {
     name: 'compress two files (zip)',
     slug: 'compress-pdf',
     files: ['image-heavy.pdf', 'scanned.pdf'],
     after: clickDownload,
     validate: async (f, page) => `zip with ${sh('unzip', ['-l', f]).split('\n').filter((l) => /\.pdf$/.test(l)).length} PDFs; card: "${(await resultText(page)).slice(0, 90)}"`,
+  },
+  // Scanned document → black and white: the hint appears for a scan, ticking
+  // it turns every scanned page into a 1-bit image, and text pages are kept.
+  {
+    name: 'compress scanned black and white',
+    slug: 'compress-pdf',
+    files: ['scanned.pdf'],
+    prepare: async (page) => {
+      await page.locator('#bw-scan-hint').waitFor({ state: 'visible', timeout: 60000 });
+      await page.locator('#bw-scan').check();
+      if (await page.locator('#bw-scan-hint').isVisible()) throw new Error('hint still shown after ticking the box');
+    },
+    after: clickDownload,
+    timeout: 300000,
+    validate: async (f, page) => {
+      expectPages(3)(f);
+      const images = bwImages(f);
+      if (images.length !== 3 || images.some((i) => i.bpc !== '1' || i.color !== 'gray')) throw new Error(`expected three 1-bit images, got ${JSON.stringify(images)}`);
+      const b = fs.statSync(fx('scanned.pdf')).size, a = fs.statSync(f).size;
+      if (a > 3 * 50 * 1024) throw new Error(`too big for black and white: ${a} B`);
+      const text = await resultText(page);
+      if (!/Converted 3 of 3 pages to black and white/.test(text)) throw new Error(`no black-and-white note: ${text.slice(0, 160)}`);
+      if (await page.locator('#qp-compress-smaller').count()) throw new Error('"Make it smaller" offered although every page is black and white');
+      return `hint shown; ${(b / 1048576).toFixed(2)} MB → ${(a / 1024).toFixed(0)} KB, 3 × ${images[0].width}x${images[0].height} 1-bit ${images[0].enc}`;
+    },
+  },
+  {
+    name: 'compress mixed black and white keeps text',
+    slug: 'compress-pdf',
+    files: ['scan-mixed.pdf'],
+    prepare: async (page) => {
+      await page.locator('#bw-scan-hint').waitFor({ state: 'visible', timeout: 60000 });
+      await page.locator('#bw-scan').check();
+    },
+    after: clickDownload,
+    timeout: 300000,
+    validate: async (f, page) => {
+      expectPages(2)(f);
+      if (!/QPDF Test Document/.test(pdftext(f))) throw new Error('text page lost its text');
+      const images = bwImages(f);
+      if (images.length !== 1 || images[0].page !== '1' || images[0].bpc !== '1') throw new Error(`expected one 1-bit image on page 1, got ${JSON.stringify(images)}`);
+      const text = await resultText(page);
+      if (!/Converted 1 of 2 pages to black and white\. Left as they were: 1 with text or drawings\./.test(text)) throw new Error(`unexpected note: ${text.slice(0, 200)}`);
+      return 'scan page 1-bit, text page kept with its text; note lists the skipped page';
+    },
+  },
+  {
+    name: 'compress text PDF has no scan hint',
+    slug: 'compress-pdf',
+    files: ['text.pdf'],
+    prepare: async (page) => {
+      await page.waitForTimeout(6000); // the scan check takes about a second here
+      if (await page.locator('#bw-scan-hint').isVisible()) throw new Error('scan hint shown for a text PDF');
+    },
+    after: clickDownload,
+    validate: async (f) => {
+      expectPages(3)(f);
+      return 'no hint after 6 s';
+    },
   },
   {
     name: 'compress to 2 MB target',
@@ -508,7 +682,7 @@ TESTS.push({
   prepare: async (p) => {
     await p.locator('#file-display-area .qp-file-ico .ph-file-pdf').waitFor({ state: 'visible', timeout: 10000 });
     const labels = await p.$$eval('.qp-lvl', (els) => els.map((e) => e.querySelector('.qp-lvl-title').textContent.trim()));
-    const want = ['Low (Best Quality)', 'Medium (Recommended)', 'High (Smallest Files)', 'Lossless (No Quality Loss)', 'Custom'];
+    const want = ['Low (Best Quality)', 'Medium (Recommended)', 'High (Smaller Files)', 'Extreme (Smallest Files)', 'Lossless (No Quality Loss)', 'Custom'];
     if (JSON.stringify(labels) !== JSON.stringify(want)) throw new Error('level labels: ' + labels.join(' | '));
     if ((await p.getAttribute('.qp-lvl[data-value="medium"]', 'aria-checked')) !== 'true') throw new Error('medium not default');
     const panel = p.locator('#custom-settings-panel');

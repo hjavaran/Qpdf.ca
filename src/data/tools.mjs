@@ -95,12 +95,13 @@ export const TOOLS = [
       'Compress PDF recompresses images, removes unused data and optimizes fonts so your file gets smaller while text stays selectable, links keep working and forms remain fillable. Everything runs on your own device using a WebAssembly compression engine, so confidential files are never uploaded.',
     steps: [
       STEP_SELECT_MANY,
-      'Choose a level: Recommended for most files, Higher quality to keep images crisp, or Stronger compression for the smallest file. Optionally enter a target size.',
-      'Select Compress PDF and download the result. Qpdf.ca shows the original size, the new size and the percentage saved.',
+      'Choose a level: Medium (Recommended) suits most files. Low keeps images sharpest, High makes smaller files that stay readable, and Extreme makes the smallest files, though small text may become hard to read. Optionally enter a target size.',
+      'Select Compress PDF and download the result. Qpdf.ca shows the original size, the new size and the percentage saved. If the result is still too big or looks too blurry, choose Make it smaller or Make it sharper to try the next level without selecting the file again.',
     ],
     notes: [
       'Results depend on the document. Scans and photo-heavy files usually shrink the most; text-only PDFs are often already compact and may barely change.',
-      'Digitally signed PDFs are left untouched by default because any change invalidates the signature. You can override this in Custom Settings, but the signatures will be removed.',
+      'For scanned text such as statements, letters and forms, tick “Scanned document: convert to black and white”. Each scanned page becomes a sharp black-and-white image, usually several times smaller than with the colour levels. Colour, photos, stamps and highlighter marks are lost or turned black or white, so leave it off when colour matters. Pages that are not plain scans are left as they are.',
+      'Digitally signed PDFs are left untouched by default because any change invalidates the signature. So are PDFs with permission restrictions (for example on printing or copying), because compressing them would remove the restrictions. You can override this in Custom Settings, but the signatures or restrictions will be removed.',
       'The “Rasterize pages” custom option turns pages into images: text stops being selectable or searchable. It is off by default and is not applied to pages that contain text unless you override content protection.',
       'Very large files (hundreds of MB) are limited by your device’s memory. Close other tabs if a large file fails.',
       'Before uploading or sending the result, open it and check that small print, signatures and stamps are still legible.',
@@ -108,7 +109,7 @@ export const TOOLS = [
     ],
     related: ['compress-pdf-to-4mb', 'compress-pdf-to-3mb', 'compress-pdf-to-2mb', 'merge-pdf', 'split-pdf', 'remove-metadata'],
     guides: ['ircc-pdf-upload-limits', 'compress-bank-statements-ircc', 'federal-court-pdf-efiling', 'bc-supreme-court-pd72-pdf'],
-    kw: 'reduce size shrink smaller optimize optimise file size email upload limit ircc',
+    kw: 'reduce size shrink smaller optimize optimise file size email upload limit ircc scan black and white',
     engine: 'core',
   },
   {

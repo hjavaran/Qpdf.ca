@@ -4,6 +4,7 @@ import { pdfSocket } from '../sockets';
 import type { SocketData } from '../types';
 import { requirePdfInput, processBatch } from '../types';
 import {
+  compressPresetOptions,
   compressWithHyper,
   resolveCompressLevel,
   targetSizeToBytes,
@@ -32,6 +33,11 @@ export class CompressNode extends BaseWorkflowNode {
     );
     this.addControl(
       'convertToGrayscale',
+      new ClassicPreset.InputControl('text', { initial: 'false' })
+    );
+    // "Scanned document: convert to black and white" (scanned pages only).
+    this.addControl(
+      'blackAndWhite',
       new ClassicPreset.InputControl('text', { initial: 'false' })
     );
   }
@@ -67,6 +73,8 @@ export class CompressNode extends BaseWorkflowNode {
     );
     const grayscale =
       this.getTextControl('convertToGrayscale', 'false') === 'true';
+    const blackAndWhite =
+      this.getTextControl('blackAndWhite', 'false') === 'true';
     const targetSizeBytes = targetSizeToBytes(
       this.getNumberControl('targetKilobytes', 0),
       'kb'
@@ -74,10 +82,12 @@ export class CompressNode extends BaseWorkflowNode {
 
     return {
       pdf: await processBatch(pdfInputs, async (input) => {
+        // The engine's own presets stop at "high" (our "extreme"), so send
+        // Qpdf.ca's full option set for the level instead of a preset name.
         const result = await compressWithHyper(input.bytes.slice().buffer, {
-          preset: level,
-          options: { grayscale },
+          options: compressPresetOptions(level, { grayscale }),
           targetSizeBytes,
+          ...(blackAndWhite ? { blackAndWhite } : {}),
         });
         const pdfBytes = result.data;
         const document = await loadPdfDocument(pdfBytes);

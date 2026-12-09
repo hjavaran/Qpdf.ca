@@ -56,6 +56,8 @@ Upload the **working copy**, run compression and download the resulting file. A 
 
 ### 4. If necessary, rescan rather than crushing the image
 
+For a scanned statement where colour carries no meaning, [Compress PDF](/compress-pdf/) can also convert the scanned pages to black and white (tick “Scanned document: convert to black and white”). This usually makes the file several times smaller while keeping the text sharp, but it turns coloured seals, highlighter and stamps black or white, so check every page against the original.
+
 If the scan remains too large—or becomes too blurry—go back to the physical paper or original scan settings, if available. Try grayscale for pages where colour is not evidentially important; scan at a modest resolution that still renders the smallest characters clearly. Preserve colour where it carries relevant information, such as coloured seals, handwritten markings or distinguishing features.
 
 Crop **empty scanner margins**, not document content. Straighten angled pages and avoid glare or shadows. These changes can improve legibility as well as compression. Do not erase handwritten notes, stamps, account numbers or other information that is part of the document.

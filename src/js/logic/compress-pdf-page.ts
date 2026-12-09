@@ -13,32 +13,79 @@ const hideLoader = () => setCompressBusy(false);
 import { deduplicateFileName } from '../utils/deduplicate-filename.js';
 import { state } from '../state.js';
 import { createIcons, icons } from 'lucide';
-import {
-  HYPER_PRESETS,
-  HyperError,
-  normalizeHyperOptions,
-} from 'hyper-compress-wasm';
-import type {
-  HyperCompressOptions,
-  HyperWasmResult,
-} from 'hyper-compress-wasm';
+import { HyperError } from 'hyper-compress-wasm';
+import type { HyperCompressOptions } from 'hyper-compress-wasm';
 import type {
   CompressFileLock,
   CompressPasswordField,
   HyperOptionField,
   HyperOptionSection,
+  CompressRunSettings,
+  BwOutcome,
+  QpdfCompressLevel,
+  QpdfCompressRequest,
+  QpdfCompressResult,
 } from '@/types';
 import {
   applyHyperPreset,
+  compressPresetOptions,
   compressWithHyper,
+  describeTargetProgress,
   hasPdfHeader,
   matchHyperPreset,
   resolveCompressLevel,
+  setHyperOption,
   targetSizeToBytes,
   verifyHyperPassword,
 } from '../utils/compress.js';
 
+import { describeBwBatch, describeBwOutcome } from '../utils/bw-outcome.js';
+import type { BwProgressEvent } from '../utils/compress-bw.js';
+
 import { trText, onPageReady } from '../i18n/i18n.js';
+
+/**
+ * Engine compression, with Qpdf.ca's black-and-white step first when asked.
+ * The black-and-white code (pdf.js page analysis, its worker) loads only
+ * when needed.
+ */
+async function compressFile(
+  pdf: ArrayBuffer,
+  request: QpdfCompressRequest,
+  onProgress: (event: BwProgressEvent) => void
+): Promise<QpdfCompressResult> {
+  if (!request.blackAndWhite) {
+    return compressWithHyper(pdf, request, (progress) =>
+      onProgress({ phase: 'target', progress })
+    );
+  }
+  const { compressBlackAndWhite } = await import('../utils/compress-bw.js');
+  return compressBlackAndWhite(pdf, request, onProgress);
+}
+
+/** True when black and white was applied to every page of every file. */
+function allPagesBw(outcomes: (BwOutcome | undefined)[]): boolean {
+  return (
+    outcomes.length > 0 &&
+    outcomes.every(
+      (o) => o !== undefined && o.pages > 0 && o.converted === o.pages
+    )
+  );
+}
+
+/** Loader text for black-and-white progress, after an optional lead. */
+function bwProgressText(event: BwProgressEvent, lead = ''): string {
+  const text =
+    event.phase === 'convert'
+      ? trText('Converting page {{page}} of {{pages}} to black and white...', {
+          page: event.page,
+          pages: event.pages,
+        })
+      : event.phase === 'target'
+        ? describeTargetProgress(event.progress)
+        : trText('Compressing...');
+  return lead ? `${lead} ${text}` : text;
+}
 
 type OptionChangeHandler = (
   key: keyof HyperCompressOptions,
@@ -71,6 +118,8 @@ const getDpiChoices = () => [
   { value: 0, label: trText('None') },
   { value: 72, label: '72 DPI' },
   { value: 96, label: '96 DPI' },
+  { value: 100, label: '100 DPI' },
+  { value: 120, label: '120 DPI' },
   { value: 144, label: '144 DPI' },
   { value: 150, label: '150 DPI' },
   { value: 200, label: '200 DPI' },
@@ -427,7 +476,7 @@ function renderHyperOptions(
 }
 
 function describeCompressResult(
-  result: HyperWasmResult,
+  result: QpdfCompressResult,
   options: HyperCompressOptions,
   targetBytes: number | undefined
 ): { title: string; message: string; notes: string; type: string } {
@@ -487,6 +536,14 @@ function describeCompressResult(
     );
   }
 
+  if (result.restrictionsRemoved) {
+    parts.push(
+      trText(
+        'Its permission restrictions (such as no printing or no copying) were removed so it could be compressed.'
+      )
+    );
+  }
+
   if (result.pdfaOutcome === 'claim-withdrawn') {
     parts.push(
       trText(
@@ -520,7 +577,6 @@ function describeCompressResult(
     type: 'success',
   };
 }
-
 
 function describeCompressionError(err: unknown, hadPassword: boolean): string {
   if (err instanceof HyperError && err.code === 'decrypt_failed') {
@@ -609,6 +665,8 @@ onPageReady(() => {
   const overrideInput = document.getElementById(
     'override-protection'
   ) as HTMLInputElement;
+  const bwInput = document.getElementById('bw-scan') as HTMLInputElement | null;
+  const bwHint = document.getElementById('bw-scan-hint');
   const toggleCustomSettings = document.getElementById(
     'toggle-custom-settings'
   );
@@ -620,9 +678,7 @@ onPageReady(() => {
 
   const defaultTargetUnit =
     targetSizeUnit?.dataset.defaultUnit === 'kb' ? 'kb' : 'mb';
-  let options: HyperCompressOptions = normalizeHyperOptions(
-    HYPER_PRESETS.medium
-  );
+  let options: HyperCompressOptions = compressPresetOptions('medium');
 
   if (backBtn) {
     backBtn.addEventListener('click', () => {
@@ -649,7 +705,7 @@ onPageReady(() => {
     hyperOptionsRoot
       ? renderHyperOptions(hyperOptionsRoot, (key, value) => {
           if (value !== null) {
-            options = normalizeHyperOptions({ ...options, [key]: value });
+            options = setHyperOption(options, key, value);
           }
           syncOptionControls(options);
           syncLevel();
@@ -686,8 +742,9 @@ onPageReady(() => {
   });
 
   const applyDefaults = () => {
-    options = normalizeHyperOptions(HYPER_PRESETS.medium);
+    options = compressPresetOptions('medium');
     if (overrideInput) overrideInput.checked = false;
+    if (bwInput) bwInput.checked = false;
     if (targetSizeInput) targetSizeInput.value = targetSizeInput.defaultValue;
     if (targetSizeUnit) targetSizeUnit.value = defaultTargetUnit;
     setCustomSettingsOpen(false);
@@ -798,6 +855,57 @@ onPageReady(() => {
     }, 400);
   };
 
+  // "This looks like a scanned document" next to the black-and-white
+  // option. Checked once per file in the background (never blocks
+  // compressing); a check for a file that was removed, or overtaken by a
+  // compression run, stops early and its answer is ignored.
+  const scanChecks = new Map<File, Promise<boolean | null>>();
+  const scanAnswers = new Map<File, boolean>();
+  let scanQueue: Promise<unknown> = Promise.resolve();
+  const paintBwHint = () => {
+    if (!bwHint) return;
+    const show =
+      !bwInput?.checked && state.files.some((file) => scanAnswers.get(file));
+    bwHint.hidden = !show;
+  };
+  const checkForScans = () => {
+    for (const file of [...scanChecks.keys()]) {
+      if (!state.files.includes(file)) {
+        scanChecks.delete(file);
+        scanAnswers.delete(file);
+      }
+    }
+    for (const file of state.files) {
+      if (scanChecks.has(file) || fileLocks.get(file)?.status !== 'open') {
+        continue;
+      }
+      const cancelled = () => !state.files.includes(file) || running;
+      const check = (scanQueue = scanQueue.then(async () => {
+        if (cancelled()) return null;
+        try {
+          const { detectScannedPdf } = await import('../utils/compress-bw.js');
+          const scan = await detectScannedPdf(
+            await file.arrayBuffer(),
+            cancelled
+          );
+          return cancelled() ? null : scan;
+        } catch {
+          return null;
+        }
+      })) as Promise<boolean | null>;
+      scanChecks.set(file, check);
+      void check.then((scan) => {
+        if (scanChecks.get(file) !== check) return;
+        // Cancelled: forget it, so the file is checked again later.
+        if (scan === null) scanChecks.delete(file);
+        else scanAnswers.set(file, scan);
+        paintBwHint();
+      });
+    }
+    paintBwHint();
+  };
+  bwInput?.addEventListener('change', paintBwHint);
+
   const updateUI = async () => {
     if (!compressOptions) return;
 
@@ -904,15 +1012,23 @@ onPageReady(() => {
         if (sharedFocused) sharedView?.input.focus();
       }
       compressOptions.classList.remove('hidden');
+      checkForScans();
     } else {
       compressOptions.classList.add('hidden');
+      checkForScans();
       // Clear file display area
       const fileDisplayArea = document.getElementById('file-display-area');
       if (fileDisplayArea) fileDisplayArea.replaceChildren();
     }
   };
 
+  // The last run's files and settings, kept (with the files' password state in
+  // fileLocks) until "Compress another file" so the result view can re-run
+  // them at another level.
+  let lastRun: CompressRunSettings | null = null;
+
   const resetState = () => {
+    lastRun = null;
     state.files = [];
     state.pdfDoc = null;
     fileLocks.clear();
@@ -925,11 +1041,29 @@ onPageReady(() => {
     updateUI();
   };
 
-  const compressSingle = async (
-    file: File,
-    runOptions: HyperCompressOptions,
-    targetBytes: number | undefined
+  const showResult = (
+    run: CompressRunSettings,
+    view: Omit<Parameters<typeof showCompressResult>[0], 'level' | 'onLevel'>,
+    ladder = true
   ) => {
+    lastRun = run;
+    showCompressResult(
+      {
+        ...view,
+        level: matchHyperPreset(run.options),
+        // Every level gives the same result when all pages became black and
+        // white, so "Make it smaller / sharper" would change nothing.
+        onLevel: ladder
+          ? (level) => rerun(resolveCompressLevel(level))
+          : undefined,
+      },
+      () => resetState()
+    );
+  };
+
+  const compressSingle = async (run: CompressRunSettings) => {
+    const [file] = run.files;
+    const { options: runOptions, targetBytes } = run;
     const lock = fileLocks.get(file);
     const password = isProtected(lock) ? lock.password : '';
     showLoader(
@@ -939,11 +1073,17 @@ onPageReady(() => {
             size: formatBytes(targetBytes),
           })
     );
-    const result = await compressWithHyper(await file.arrayBuffer(), {
-      options: runOptions,
-      targetSizeBytes: targetBytes,
-      password,
-    });
+    const result = await compressFile(
+      await file.arrayBuffer(),
+      {
+        options: runOptions,
+        targetSizeBytes: targetBytes,
+        password,
+        removeRestrictions: run.removeRestrictions,
+        blackAndWhite: run.blackAndWhite,
+      },
+      (event) => showLoader(bwProgressText(event))
+    );
     hideLoader();
 
     if (result.signed) {
@@ -951,6 +1091,19 @@ onPageReady(() => {
         'Signed PDF Not Changed',
         trText(
           '{{name}} is digitally signed, so it was left as it is. Compressing it would break the signature. To compress it anyway, turn on Override content protection under Custom Settings; its signatures will be removed.',
+          { name: file.name }
+        ),
+        'warning',
+        () => resetState()
+      );
+      return;
+    }
+
+    if (result.restricted) {
+      showAlert(
+        'Restricted PDF Not Changed',
+        trText(
+          '{{name}} has permission restrictions (for example on printing or copying). Compressing it would remove them, so it was left as it is. To compress it anyway, turn on Override content protection under Custom Settings; its restrictions will be removed.',
           { name: file.name }
         ),
         'warning',
@@ -969,10 +1122,13 @@ onPageReady(() => {
           'It was password protected, so the compressed copy has no password. Use Protect PDF to add one again.'
         )
       : '';
-    showCompressResult(
+    showResult(
+      run,
       {
         title,
-        notes: [notes, unlockedNote].filter(Boolean).join(' '),
+        notes: [describeBwOutcome(result.blackAndWhite), notes, unlockedNote]
+          .filter(Boolean)
+          .join(' '),
         originalSize: result.originalSize,
         compressedSize: result.compressedSize,
         blob: new Blob([new Uint8Array(result.data)], {
@@ -980,15 +1136,12 @@ onPageReady(() => {
         }),
         filename: compressedName(file.name),
       },
-      () => resetState()
+      !allPagesBw([result.blackAndWhite])
     );
   };
 
-  const compressBatch = async (
-    files: File[],
-    runOptions: HyperCompressOptions,
-    targetBytes: number | undefined
-  ) => {
+  const compressBatch = async (run: CompressRunSettings) => {
+    const { files, options: runOptions, targetBytes } = run;
     showLoader('Compressing multiple PDFs...');
     const JSZip = (await import('jszip')).default;
     const zip = new JSZip();
@@ -997,9 +1150,12 @@ onPageReady(() => {
     let compressedCount = 0;
     let signedCount = 0;
     let signaturesRemovedCount = 0;
+    let restrictedCount = 0;
+    let restrictionsRemovedCount = 0;
     let missedTargetCount = 0;
     let withdrawnPdfaCount = 0;
     let unlockedCount = 0;
+    const bwOutcomes: BwOutcome[] = [];
     const failures: string[] = [];
     const zipNames = new Set<string>();
 
@@ -1014,15 +1170,31 @@ onPageReady(() => {
       );
       const lock = fileLocks.get(file);
       const password = isProtected(lock) ? lock.password : '';
+      const lead = trText('{{n}}/{{length}}: {{name}}:', {
+        n: i + 1,
+        length: files.length,
+        name: file.name,
+      });
       try {
-        const result = await compressWithHyper(await file.arrayBuffer(), {
-          options: runOptions,
-          targetSizeBytes: targetBytes,
-          password,
-        });
+        const result = await compressFile(
+          await file.arrayBuffer(),
+          {
+            options: runOptions,
+            targetSizeBytes: targetBytes,
+            password,
+            removeRestrictions: run.removeRestrictions,
+            blackAndWhite: run.blackAndWhite,
+          },
+          (event) => showLoader(bwProgressText(event, lead))
+        );
+        if (result.blackAndWhite && !result.signed && !result.restricted) {
+          bwOutcomes.push(result.blackAndWhite);
+        }
         if (password) unlockedCount++;
         if (result.signed) signedCount++;
         if (result.signaturesRemoved) signaturesRemovedCount++;
+        if (result.restricted) restrictedCount++;
+        if (result.restrictionsRemoved) restrictionsRemovedCount++;
         if (result.metTarget === false) missedTargetCount++;
         if (result.pdfaOutcome === 'claim-withdrawn') withdrawnPdfaCount++;
         zip.file(
@@ -1085,6 +1257,22 @@ onPageReady(() => {
         `${signaturesRemovedCount} had their digital signatures removed so they could be compressed.`
       );
     }
+    if (restrictedCount > 0) {
+      parts.push(
+        trText(
+          '{{restrictedCount}} PDF(s) with permission restrictions (for example on printing or copying) were left as they are, because compressing would remove the restrictions. Turn on Override content protection under Custom Settings to compress them anyway; their restrictions will be removed.',
+          { restrictedCount }
+        )
+      );
+    }
+    if (restrictionsRemovedCount > 0) {
+      parts.push(
+        trText(
+          '{{restrictionsRemovedCount}} had their permission restrictions removed so they could be compressed.',
+          { restrictionsRemovedCount }
+        )
+      );
+    }
     if (unlockedCount > 0) {
       parts.push(
         `${unlockedCount} password-protected PDF(s) were unlocked, so their compressed copies have no password. Use Protect PDF to add one again.`
@@ -1103,9 +1291,12 @@ onPageReady(() => {
     if (failures.length > 0) {
       parts.push(trText('Skipped: {{join}}.', { join: failures.join(', ') }));
     }
+    const bwNote = describeBwBatch(bwOutcomes);
+    if (bwNote) parts.splice(1, 0, bwNote);
 
     const hasProblems = failures.length > 0 || missedTargetCount > 0;
-    showCompressResult(
+    showResult(
+      run,
       {
         title: hasProblems ? 'Compression Finished' : 'Compression Complete',
         notes: parts.slice(1).join(' '),
@@ -1115,7 +1306,11 @@ onPageReady(() => {
         filename: 'compressed-pdfs.zip',
         count: compressedCount,
       },
-      () => resetState()
+      !(
+        run.blackAndWhite &&
+        bwOutcomes.length === compressedCount &&
+        allPagesBw(bwOutcomes)
+      )
     );
   };
 
@@ -1149,19 +1344,42 @@ onPageReady(() => {
       return;
     }
 
-    const runOptions = { ...options };
-    const targetBytes =
-      targetSizeInput && targetSizeUnit
-        ? targetSizeToBytes(Number(targetSizeInput.value), targetSizeUnit.value)
-        : undefined;
-    const files = [...state.files];
+    await execute({
+      files: [...state.files],
+      options: { ...options },
+      targetBytes:
+        targetSizeInput && targetSizeUnit
+          ? targetSizeToBytes(
+              Number(targetSizeInput.value),
+              targetSizeUnit.value
+            )
+          : undefined,
+      removeRestrictions: overrideInput?.checked ?? false,
+      blackAndWhite: bwInput?.checked ?? false,
+    });
+  };
 
+  // "Make it smaller / sharper" on the result view: the same files, password
+  // state, target size and level-independent options, at another level.
+  const rerun = async (level: QpdfCompressLevel) => {
+    if (running || !lastRun) return;
+    options = applyHyperPreset(level, lastRun.options);
+    if (bwInput) bwInput.checked = lastRun.blackAndWhite;
+    syncOptionControls(options);
+    syncLevel();
+    setCustomSettingsOpen(false);
+    await execute({ ...lastRun, options: { ...options } });
+  };
+
+  const execute = async (run: CompressRunSettings) => {
+    if (running) return;
+    const { files } = run;
     running = true;
     try {
       if (files.length === 1) {
-        await compressSingle(files[0], runOptions, targetBytes);
+        await compressSingle(run);
       } else {
-        await compressBatch(files, runOptions, targetBytes);
+        await compressBatch(run);
       }
     } catch (e: unknown) {
       hideLoader();
@@ -1236,6 +1454,7 @@ onPageReady(() => {
           continue;
         lock.status = opens === false ? 'locked' : 'open';
         if (lock.status === 'locked') updateUI();
+        else checkForScans();
       }
     }
   };

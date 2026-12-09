@@ -101,9 +101,103 @@ describe('compress results', () => {
     const m = await load();
     expect(m.levelLabel('low')).toBe('Low (Best Quality)');
     expect(m.levelLabel('medium')).toBe('Medium (Recommended)');
-    expect(m.levelLabel('high')).toBe('High (Smallest Files)');
+    expect(m.levelLabel('high')).toBe('High (Smaller Files)');
+    expect(m.levelLabel('extreme')).toBe('Extreme (Smallest Files)');
     expect(m.levelLabel('lossless')).toBe('Lossless (No Quality Loss)');
     expect(m.levelLabel('custom')).toBe('Custom');
+  });
+
+  it('says which level made the result', async () => {
+    const m = await load();
+    const box = document.getElementById('qp-compress-result')!;
+    m.showCompressResult(view(2000, 1000, { level: 'high' }), () => {});
+    expect(box.textContent).toContain('Level: High (Smaller Files)');
+    m.showCompressResult(view(2000, 900, { level: null }), () => {});
+    expect(box.textContent).toContain('Level: Custom settings');
+  });
+
+  const adjust = () => ({
+    smaller: document.getElementById('qp-compress-smaller') as HTMLButtonElement | null,
+    sharper: document.getElementById('qp-compress-sharper') as HTMLButtonElement | null,
+  });
+
+  it('offers the next level in both directions, labelled with where it goes', async () => {
+    const m = await load();
+    m.showCompressResult(view(2000, 1000, { level: 'medium', onLevel: vi.fn(async () => {}) }), () => {});
+    expect(adjust().smaller!.textContent).toBe('Make it smaller — High');
+    expect(adjust().sharper!.textContent).toBe('Make it sharper — Low');
+    expect(adjust().smaller!.type).toBe('button');
+    expect(document.querySelector('.qp-res-adjust')!.getAttribute('role')).toBe('group');
+  });
+
+  it('hides whichever direction does not exist at the ends', async () => {
+    const m = await load();
+    const onLevel = vi.fn(async () => {});
+    m.showCompressResult(view(2000, 1000, { level: 'extreme', onLevel }), () => {});
+    expect(adjust().smaller).toBeNull();
+    expect(adjust().sharper!.textContent).toBe('Make it sharper — High');
+    m.showCompressResult(view(2000, 999, { level: 'low', onLevel }), () => {});
+    expect(adjust().sharper).toBeNull();
+    expect(adjust().smaller!.textContent).toBe('Make it smaller — Medium');
+  });
+
+  it('offers no next level for Lossless, Custom or an untouched file', async () => {
+    const m = await load();
+    const onLevel = vi.fn(async () => {});
+    for (const extra of [
+      { level: 'lossless', onLevel },
+      { level: null, onLevel },
+      { level: 'medium' }, // no re-run handler
+    ]) {
+      m.showCompressResult(view(2000, 1000, extra), () => {});
+      expect(adjust()).toEqual({ smaller: null, sharper: null });
+      expect(document.querySelector('.qp-res-adjust')).toBeNull();
+    }
+    m.showCompressResult(view(1000, 1000, { level: 'medium', onLevel }), () => {});
+    expect(adjust()).toEqual({ smaller: null, sharper: null });
+  });
+
+  it('re-runs once at the next level, even when clicked twice', async () => {
+    const m = await load();
+    let finish: () => void = () => {};
+    const onLevel = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    m.showCompressResult(view(2000, 1000, { level: 'medium', onLevel }), () => {});
+    const { smaller, sharper } = adjust();
+    smaller!.click();
+    smaller!.click();
+    sharper!.click();
+    expect(onLevel).toHaveBeenCalledTimes(1);
+    expect(onLevel).toHaveBeenCalledWith('high');
+    expect(smaller!.disabled).toBe(true);
+    expect(sharper!.disabled).toBe(true);
+    expect((document.getElementById('qp-compress-again') as HTMLButtonElement).disabled).toBe(true);
+    expect(smaller!.getAttribute('aria-busy')).toBe('true');
+    expect(document.getElementById('qp-res-status')!.textContent).toBe('Compressing again at High…');
+    m.setCompressBusy(true, 'Compressing...');
+    expect(document.getElementById('qp-res-status')!.textContent).toBe('Compressing again at High…');
+    m.setCompressBusy(true, 'Compressing 2/3: b.pdf...');
+    expect(document.getElementById('qp-res-status')!.textContent).toBe('Compressing again at High… Compressing 2/3: b.pdf...');
+    // A failed run gives the buttons back.
+    finish();
+    await vi.waitFor(() => expect(smaller!.disabled).toBe(false));
+    expect(smaller!.textContent).toBe('Make it smaller — High');
+    expect(document.getElementById('qp-res-status')!.textContent).toBe('');
+  });
+
+  it('downloads the new result of a re-run once and focuses its headline', async () => {
+    const m = await load();
+    const box = document.getElementById('qp-compress-result')!;
+    const first = view(2000, 1000, { level: 'medium' });
+    const second = view(2000, 500, { level: 'high', blob: new Blob(['y']) });
+    const onLevel = vi.fn(async () => m.showCompressResult({ ...second, onLevel }, () => {}));
+    m.showCompressResult({ ...first, onLevel }, () => {});
+    adjust().smaller!.click();
+    await vi.waitFor(() => expect(box.textContent).toContain('Level: High'));
+    expect(downloadFile).toHaveBeenCalledTimes(2);
+    expect(downloadFile.mock.calls[1][0]).toBe(second.blob);
+    expect(document.activeElement).toBe(box.querySelector('.qp-res-title'));
+    expect(adjust().smaller!.textContent).toBe('Make it smaller — Extreme');
+    expect(adjust().smaller!.disabled).toBe(false);
   });
 
   it('does not download on failure (nothing is rendered)', async () => {
