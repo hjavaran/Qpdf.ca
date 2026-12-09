@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import type { HyperWasmResult } from 'hyper-compress-wasm';
+import type { QpdfCompressResult } from '@/types';
 
 const mocks = vi.hoisted(() => ({
   compressWithHyper: vi.fn(),
@@ -52,7 +52,9 @@ const pageMarkup = `
     .replace('{{targetSize}}', '')
     .replace('{{targetUnit}}', 'mb')}`;
 
-function result(overrides: Partial<HyperWasmResult> = {}): HyperWasmResult {
+function result(
+  overrides: Partial<QpdfCompressResult> = {}
+): QpdfCompressResult {
   return {
     data: new Uint8Array([37, 80, 68, 70]),
     originalSize: 100,
@@ -63,6 +65,8 @@ function result(overrides: Partial<HyperWasmResult> = {}): HyperWasmResult {
     pdfaOutcome: 'none',
     metTarget: null,
     warnings: [],
+    restricted: false,
+    restrictionsRemoved: false,
     ...overrides,
   };
 }
@@ -246,6 +250,161 @@ describe('Compress PDF page', () => {
       expect(alertTitles()).toContain('Signed PDF Not Changed')
     );
     expect(mocks.downloadFile).not.toHaveBeenCalled();
+  });
+
+  it('leaves a PDF with permission restrictions alone and says how to override', async () => {
+    mocks.compressWithHyper.mockResolvedValue(result({ restricted: true }));
+    addFiles(pdfFile('restricted.pdf'));
+    await vi.waitFor(() =>
+      expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+    );
+    clickCompress();
+    await vi.waitFor(() =>
+      expect(alertTitles()).toContain('Restricted PDF Not Changed')
+    );
+    const message = String(mocks.showAlert.mock.calls[0][1]);
+    expect(message).toContain('restricted.pdf has permission restrictions');
+    expect(message).toContain('Override content protection');
+    expect(mocks.compressWithHyper).toHaveBeenCalledWith(
+      expect.any(ArrayBuffer),
+      expect.objectContaining({ removeRestrictions: false })
+    );
+    expect(mocks.downloadFile).not.toHaveBeenCalled();
+  });
+
+  it('removes permission restrictions when content protection is overridden', async () => {
+    mocks.compressWithHyper.mockResolvedValue(
+      result({ restrictionsRemoved: true })
+    );
+    addFiles(pdfFile('restricted.pdf'));
+    await vi.waitFor(() =>
+      expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+    );
+    const override = document.getElementById(
+      'override-protection'
+    ) as HTMLInputElement;
+    override.checked = true;
+    override.dispatchEvent(new Event('change'));
+    clickCompress();
+    await waitForResult();
+    expect(mocks.compressWithHyper).toHaveBeenCalledWith(
+      expect.any(ArrayBuffer),
+      expect.objectContaining({ removeRestrictions: true })
+    );
+    expect(
+      document.getElementById('qp-compress-result')?.textContent
+    ).toContain(
+      'permission restrictions (such as no printing or no copying) were removed'
+    );
+  });
+
+  it('reports restricted and unrestricted files together in a batch', async () => {
+    mocks.compressWithHyper
+      .mockResolvedValueOnce(result({ restricted: true, compressedSize: 100 }))
+      .mockResolvedValueOnce(result());
+    addFiles(pdfFile('a.pdf'), pdfFile('b.pdf'));
+    await vi.waitFor(() =>
+      expect(mocks.verifyHyperPassword).toHaveBeenCalledTimes(2)
+    );
+    clickCompress();
+    await waitForResult();
+    expect(
+      document.getElementById('qp-compress-result')?.textContent
+    ).toContain('1 PDF(s) with permission restrictions');
+  });
+
+  const levelSelect = () =>
+    document.getElementById('compression-level') as HTMLSelectElement;
+  const chooseLevel = (value: string) => {
+    levelSelect().value = value;
+    levelSelect().dispatchEvent(new Event('change'));
+  };
+  const lastRequest = () =>
+    mocks.compressWithHyper.mock.calls[
+      mocks.compressWithHyper.mock.calls.length - 1
+    ][1];
+
+  it('says which level produced the result', async () => {
+    addFiles(pdfFile('scan.pdf'));
+    await vi.waitFor(() =>
+      expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+    );
+    chooseLevel('extreme');
+    clickCompress();
+    await waitForResult();
+    expect(
+      document.getElementById('qp-compress-result')?.textContent
+    ).toContain('Level: Extreme (Smallest Files)');
+    expect(lastRequest().options.maxDpi).toBe(72);
+  });
+
+  it('"Make it smaller" re-runs the same locked file with its password, target and grayscale', async () => {
+    await addLockedFile('locked.pdf');
+    await unlock('locked.pdf');
+    (
+      document.getElementById('hyper-opt-grayscale') as HTMLInputElement
+    ).click();
+    (document.getElementById('target-size') as HTMLInputElement).value = '1';
+    clickCompress();
+    await waitForResult();
+    expect(lastRequest().options.maxDpi).toBe(150);
+    const smaller = document.getElementById(
+      'qp-compress-smaller'
+    ) as HTMLButtonElement;
+    expect(smaller.textContent).toBe('Make it smaller — High');
+    smaller.click();
+    smaller.click(); // a double click must not start a second run
+    await vi.waitFor(() =>
+      expect(
+        document.getElementById('qp-compress-result')?.textContent
+      ).toContain('Level: High (Smaller Files)')
+    );
+    expect(mocks.compressWithHyper).toHaveBeenCalledTimes(2);
+    const request = lastRequest();
+    expect(request.password).toBe(PASSWORD);
+    expect(request.targetSizeBytes).toBe(1024 * 1024);
+    expect(request.options.grayscale).toBe(true);
+    expect(request.options.maxDpi).toBe(100);
+    expect(request.options.imageQuality).toBe(35);
+    expect(mocks.downloadFile).toHaveBeenCalledTimes(2);
+    expect(levelSelect().value).toBe('high');
+    expect(
+      (document.getElementById('qp-compress-sharper') as HTMLButtonElement)
+        .textContent
+    ).toBe('Make it sharper — Medium');
+  });
+
+  it('"Make it sharper" re-runs every file of a batch', async () => {
+    addFiles(pdfFile('a.pdf'), pdfFile('b.pdf'));
+    await vi.waitFor(() =>
+      expect(mocks.verifyHyperPassword).toHaveBeenCalledTimes(2)
+    );
+    clickCompress();
+    await waitForResult();
+    (
+      document.getElementById('qp-compress-sharper') as HTMLButtonElement
+    ).click();
+    await vi.waitFor(() =>
+      expect(
+        document.getElementById('qp-compress-result')?.textContent
+      ).toContain('Level: Low (Best Quality)')
+    );
+    expect(mocks.compressWithHyper).toHaveBeenCalledTimes(4);
+    expect(lastRequest().options.maxDpi).toBe(200);
+    expect(mocks.downloadFile.mock.calls[1][1]).toBe('compressed-pdfs.zip');
+    expect(document.getElementById('qp-compress-sharper')).toBeNull();
+  });
+
+  it('forgets the files after "Compress another file"', async () => {
+    addFiles(pdfFile('a.pdf'));
+    await vi.waitFor(() =>
+      expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+    );
+    clickCompress();
+    await waitForResult();
+    (document.getElementById('qp-compress-again') as HTMLButtonElement).click();
+    expect(cards()).toHaveLength(0);
+    expect(document.getElementById('qp-compress-smaller')).toBeNull();
   });
 
   it('unlocks every locked file from the shared password field', async () => {

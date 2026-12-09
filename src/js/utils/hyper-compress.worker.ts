@@ -35,8 +35,10 @@ self.onmessage = async (e: MessageEvent<HyperCompressRequest>) => {
       self.postMessage(response);
       return;
     }
-    const { options } = request;
+    const { options, removeRestrictions } = request;
     let result = await compress(input, options);
+    let restricted = false;
+    let restrictionsRemoved = false;
     if (
       !options.password &&
       hasEncryptKey(input) &&
@@ -45,20 +47,26 @@ self.onmessage = async (e: MessageEvent<HyperCompressRequest>) => {
       // Engine 1.2 decrypts owner-password-only PDFs (they open without a
       // password) and writes them out unencrypted, dropping their permission
       // restrictions. 1.0 kept the encryption. Without the owner password we
-      // cannot put it back, so return the original rather than strip it.
-      result = {
-        ...result,
-        data: input,
-        compressedSize: input.length,
-        metTarget:
-          options.targetSizeBytes != null && options.targetSizeBytes > 0
-            ? input.length <= options.targetSizeBytes
-            : null,
-        warnings: [
-          ...result.warnings,
-          'the PDF has owner-password restrictions that compressing would remove, so the original was kept',
-        ],
-      };
+      // cannot put it back, so return the original rather than strip it,
+      // unless the user chose to override content protection.
+      if (removeRestrictions) {
+        restrictionsRemoved = true;
+      } else {
+        restricted = true;
+        result = {
+          ...result,
+          data: input,
+          compressedSize: input.length,
+          metTarget:
+            options.targetSizeBytes != null && options.targetSizeBytes > 0
+              ? input.length <= options.targetSizeBytes
+              : null,
+          warnings: [
+            ...result.warnings,
+            'the PDF has owner-password restrictions that compressing would remove, so the original was kept',
+          ],
+        };
+      }
     }
     if (
       !result.signed &&
@@ -68,7 +76,13 @@ self.onmessage = async (e: MessageEvent<HyperCompressRequest>) => {
     ) {
       throw new HyperError('decrypt_failed', 'wrong or missing password');
     }
-    const response: HyperCompressResponse = { id, type: 'result', result };
+    const response: HyperCompressResponse = {
+      id,
+      type: 'result',
+      result,
+      restricted,
+      restrictionsRemoved,
+    };
     self.postMessage(response, { transfer: [result.data.buffer] });
   } catch (err) {
     const response: HyperCompressResponse = {

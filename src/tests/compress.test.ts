@@ -7,14 +7,97 @@ import {
 import type { HyperWasmResult } from 'hyper-compress-wasm';
 import type { HyperCompressRequest, HyperCompressResponse } from '@/types';
 import {
+  COMPRESS_LADDER,
   COMPRESS_LEVELS,
+  COMPRESS_PRESETS,
   applyHyperPreset,
+  compressPresetOptions,
   hasPdfHeader,
   matchHyperPreset,
+  nextCompressLevel,
   resolveCompressLevel,
   setHyperOption,
   targetSizeToBytes,
 } from '../js/utils/compress';
+
+describe('compression levels', () => {
+  it('offers five levels, gentlest first, plus Lossless', () => {
+    expect(COMPRESS_LEVELS).toEqual([
+      'low',
+      'medium',
+      'high',
+      'extreme',
+      'lossless',
+    ]);
+    expect(COMPRESS_LADDER).toEqual(['low', 'medium', 'high', 'extreme']);
+  });
+
+  it('keeps Low, Medium and Lossless as the engine presets', () => {
+    expect(COMPRESS_PRESETS.low).toEqual(HYPER_PRESETS.low);
+    expect(COMPRESS_PRESETS.medium).toEqual(HYPER_PRESETS.medium);
+    expect(COMPRESS_PRESETS.lossless).toEqual(HYPER_PRESETS.lossless);
+  });
+
+  it('fills the gap with a readable High between Medium and Extreme', () => {
+    const high = compressPresetOptions('high');
+    expect(high).toEqual(
+      normalizeHyperOptions({
+        ...HYPER_PRESETS.medium,
+        imageQuality: 35,
+        maxDpi: 100,
+        maxDpiMono: 0,
+      })
+    );
+    // No font unembedding or other old-High extras.
+    expect(high.removeStandardFonts).toBe(false);
+    expect(high.unembedAliasedFonts).toBe(false);
+  });
+
+  it('makes the engine high preset (72 DPI, quality 20) Extreme', () => {
+    const extreme = compressPresetOptions('extreme');
+    expect(extreme).toEqual(normalizeHyperOptions(HYPER_PRESETS.high));
+    expect(extreme.maxDpi).toBe(72);
+    expect(extreme.imageQuality).toBe(20);
+    expect(extreme.maxDpiMono).toBe(150);
+  });
+
+  it('gets steadily stronger along the ladder', () => {
+    const steps = COMPRESS_LADDER.map((level) => compressPresetOptions(level));
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i].maxDpi).toBeLessThan(steps[i - 1].maxDpi);
+      expect(steps[i].imageQuality).toBeLessThan(steps[i - 1].imageQuality);
+    }
+  });
+
+  it('applies overrides on top of a level', () => {
+    const options = compressPresetOptions('high', { grayscale: true });
+    expect(options.grayscale).toBe(true);
+    expect(matchHyperPreset(options)).toBe('high');
+  });
+});
+
+describe('nextCompressLevel', () => {
+  it('steps one level stronger or gentler', () => {
+    expect(nextCompressLevel('low', 'smaller')).toBe('medium');
+    expect(nextCompressLevel('medium', 'smaller')).toBe('high');
+    expect(nextCompressLevel('high', 'smaller')).toBe('extreme');
+    expect(nextCompressLevel('extreme', 'sharper')).toBe('high');
+    expect(nextCompressLevel('high', 'sharper')).toBe('medium');
+    expect(nextCompressLevel('medium', 'sharper')).toBe('low');
+  });
+
+  it('stops at the ends', () => {
+    expect(nextCompressLevel('extreme', 'smaller')).toBeNull();
+    expect(nextCompressLevel('low', 'sharper')).toBeNull();
+  });
+
+  it('has no neighbours for Lossless, Custom or unknown levels', () => {
+    for (const level of ['lossless', 'custom', '', null]) {
+      expect(nextCompressLevel(level, 'smaller')).toBeNull();
+      expect(nextCompressLevel(level, 'sharper')).toBeNull();
+    }
+  });
+});
 
 describe('resolveCompressLevel', () => {
   it('keeps Hyper levels', () => {
@@ -27,7 +110,10 @@ describe('resolveCompressLevel', () => {
     expect(resolveCompressLevel('light')).toBe('low');
     expect(resolveCompressLevel('balanced')).toBe('medium');
     expect(resolveCompressLevel('aggressive')).toBe('high');
-    expect(resolveCompressLevel('extreme')).toBe('high');
+  });
+
+  it('treats extreme as a real level now', () => {
+    expect(resolveCompressLevel('extreme')).toBe('extreme');
   });
 
   it('falls back to medium for anything else', () => {
@@ -38,12 +124,18 @@ describe('resolveCompressLevel', () => {
 });
 
 describe('matchHyperPreset', () => {
-  it('recognises every preset', () => {
+  it('recognises every level', () => {
     for (const level of COMPRESS_LEVELS) {
-      expect(
-        matchHyperPreset(normalizeHyperOptions(HYPER_PRESETS[level]))
-      ).toBe(level);
+      expect(matchHyperPreset(compressPresetOptions(level))).toBe(level);
     }
+  });
+
+  it('matches High once its values are set by hand in the Custom panel', () => {
+    let options = compressPresetOptions('medium');
+    options = setHyperOption(options, 'maxDpi', 100);
+    expect(matchHyperPreset(options)).toBeNull();
+    options = setHyperOption(options, 'imageQuality', 35);
+    expect(matchHyperPreset(options)).toBe('high');
   });
 
   it('ignores grayscale, PDF/A, Brotli and content protection toggles', () => {
@@ -55,7 +147,7 @@ describe('matchHyperPreset', () => {
       rasterizeText: true,
       removeSignatures: true,
     });
-    expect(matchHyperPreset(options)).toBe('high');
+    expect(matchHyperPreset(options)).toBe('extreme');
   });
 
   it('returns null once a preset option is changed', () => {
@@ -87,6 +179,18 @@ describe('applyHyperPreset', () => {
     expect(next.rasterizeText).toBe(true);
     expect(next.removeSignatures).toBe(true);
     expect(matchHyperPreset(next)).toBe('low');
+  });
+
+  it('moves between High and Extreme and keeps the toggles', () => {
+    const high = applyHyperPreset(
+      'high',
+      compressPresetOptions('medium', { grayscale: true })
+    );
+    expect(matchHyperPreset(high)).toBe('high');
+    const extreme = applyHyperPreset('extreme', high);
+    expect(matchHyperPreset(extreme)).toBe('extreme');
+    expect(extreme.grayscale).toBe(true);
+    expect(extreme.maxDpi).toBe(72);
   });
 });
 
@@ -212,7 +316,37 @@ describe('Hyper worker bridge', () => {
       options: { preset: 'high' },
     });
     worker.reply({ id: worker.lastId(), type: 'result', result: sampleResult });
-    await expect(pending).resolves.toBe(sampleResult);
+    await expect(pending).resolves.toEqual({
+      ...sampleResult,
+      restricted: false,
+      restrictionsRemoved: false,
+    });
+  });
+
+  it('passes the owner-restriction override and returns the flags', async () => {
+    const pending = bridge.compressWithHyper(textBuffer('%PDF-1.7'), {
+      options: { grayscale: true },
+      removeRestrictions: true,
+    });
+    const worker = FakeWorker.instances[0];
+    const posted = worker.posted[0].message;
+    expect(posted).toMatchObject({
+      type: 'compress',
+      options: { options: { grayscale: true } },
+      removeRestrictions: true,
+    });
+    if (posted.type !== 'compress') throw new Error('not a compress request');
+    expect(posted.options).not.toHaveProperty('removeRestrictions');
+    worker.reply({
+      id: worker.lastId(),
+      type: 'result',
+      result: sampleResult,
+      restricted: true,
+    });
+    await expect(pending).resolves.toMatchObject({
+      restricted: true,
+      restrictionsRemoved: false,
+    });
   });
 
   it('reports a wrong password as decrypt_failed and keeps the worker', async () => {

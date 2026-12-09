@@ -214,6 +214,23 @@ def encrypt(src, dst, password="test-pass-123"):
         w.write(f)
 
 
+def restrict(src, dst):
+    """Owner-password restrictions only: opens without a password, but printing
+    and copying are not allowed."""
+    from pypdf.constants import UserAccessPermissions as P
+
+    r = PdfReader(src)
+    w = PdfWriter(clone_from=r)
+    w.encrypt(
+        user_password="",
+        owner_password="restrict-owner-123",
+        algorithm="AES-256",
+        permissions_flag=P.all() & ~(P.PRINT | P.EXTRACT),
+    )
+    with open(dst, "wb") as f:
+        w.write(f)
+
+
 def sign(src, dst):
     try:
         from cryptography import x509
@@ -311,6 +328,7 @@ if __name__ == "__main__":
     scanned_pdf(p("scanned.pdf"))
     form_pdf(p("form.pdf"))
     encrypt(p("text.pdf"), p("encrypted.pdf"))
+    restrict(p("text.pdf"), p("restricted.pdf"))
     sign(p("text.pdf"), p("signed.pdf"))
     jpgs()
     if LARGE:

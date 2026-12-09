@@ -2,16 +2,23 @@
 // animated results view. Presentation only — compression itself stays in
 // logic/compress-pdf-page.ts and runs entirely in the browser.
 import { downloadFile } from '../utils/helpers.js';
+import { nextCompressLevel } from '../utils/compress.js';
 
 const $ = (id: string) => document.getElementById(id);
 
 const LEVELS: Record<string, { name: string; tag: string; desc: string }> = {
   low: { name: 'Low', tag: 'Best Quality', desc: 'Light compression that keeps images sharp.' },
   medium: { name: 'Medium', tag: 'Recommended', desc: 'A good balance of size and quality for most files.' },
-  high: { name: 'High', tag: 'Smallest Files', desc: 'Maximum size reduction. Images may look softer.' },
+  high: { name: 'High', tag: 'Smaller Files', desc: 'Smaller, still readable. Scans and photos look softer.' },
+  extreme: { name: 'Extreme', tag: 'Smallest Files', desc: 'Smallest files. Small text may become hard to read.' },
   lossless: { name: 'Lossless', tag: 'No Quality Loss', desc: 'Removes wasted space without touching image quality.' },
   custom: { name: 'Custom', tag: '', desc: 'Choose every compression setting yourself.' },
 };
+
+/** Short level name, e.g. "High". */
+export function levelName(v: string): string {
+  return LEVELS[v]?.name ?? v;
+}
 
 /** Visible label, e.g. "Medium (Recommended)". */
 export function levelLabel(v: string): string {
@@ -106,6 +113,14 @@ export function setCompressBusy(on: boolean, text = ''): void {
   }
   if (label) label.textContent = on ? 'Compressing…' : 'Compress PDF';
   if (status) status.textContent = on ? text || 'Working on your device…' : '';
+  // A re-run from the results view ("Make it smaller") reports progress there,
+  // after its own lead ("Compressing again at High…"); the plain single-file
+  // message adds nothing to that.
+  const resStatus = $('qp-res-status');
+  if (resStatus?.dataset.lead && on) {
+    const detail = text && text !== 'Compressing...' ? ` ${text}` : '';
+    resStatus.textContent = `${resStatus.dataset.lead}${detail}`;
+  }
 }
 
 // ── Results ──────────────────────────────────────────────────────────────────
@@ -119,6 +134,14 @@ export interface CompressResultView {
   filename: string;
   /** Number of PDFs when a batch (ZIP) was produced. */
   count?: number;
+  /** Level that produced the result; null for Custom settings that match no level. */
+  level?: string | null;
+  /**
+   * Re-runs the same file(s) at another level ("Make it smaller / sharper").
+   * Resolves once that run has finished (or failed); without it no such
+   * buttons are offered.
+   */
+  onLevel?: (level: string) => Promise<void>;
 }
 
 export function formatSize(bytes: number): string {
@@ -208,6 +231,11 @@ export function showCompressResult(view: CompressResultView, onReset: () => void
     sizes.append(el('span', 'qp-res-old', `${formatSize(view.originalSize)} · already optimized`));
   }
   text.append(h, sizes);
+  if (view.level !== undefined) {
+    text.append(
+      el('p', 'qp-res-level', view.level ? `Level: ${levelLabel(view.level)}` : 'Level: Custom settings')
+    );
+  }
   if (smaller) top.append(ring, text);
   else {
     const badge = el('div', 'qp-res-badge');
@@ -222,7 +250,7 @@ export function showCompressResult(view: CompressResultView, onReset: () => void
       el(
         'p',
         'qp-res-note',
-        `${many ? 'These PDFs are' : 'This PDF is'} already optimized${larger ? ' — compressing would make it larger' : tiny ? ` — it could only shrink by ${formatPercent(pct)}` : ''}, so no new copy was downloaded. To try for a smaller file, choose High (Smallest Files), remove pages you do not need, or convert colour scans to greyscale.`
+        `${many ? 'These PDFs are' : 'This PDF is'} already optimized${larger ? ' — compressing would make it larger' : tiny ? ` — it could only shrink by ${formatPercent(pct)}` : ''}, so no new copy was downloaded. To try for a smaller file, choose a stronger level such as High or Extreme, remove pages you do not need, or convert colour scans to greyscale.`
       )
     );
   }
@@ -238,6 +266,74 @@ export function showCompressResult(view: CompressResultView, onReset: () => void
     opts?.removeAttribute('data-result');
     grid?.removeAttribute('data-result');
   };
+
+  // "Too big? / Too blurry?": run the same file(s) one level along the ladder.
+  // Only for a real saving made by a ladder level (not Lossless or Custom).
+  const smallerLevel = smaller && view.onLevel ? nextCompressLevel(view.level ?? null, 'smaller') : null;
+  const sharperLevel = smaller && view.onLevel ? nextCompressLevel(view.level ?? null, 'sharper') : null;
+  const adjustButtons: HTMLButtonElement[] = [];
+  let resStatus: HTMLElement | null = null;
+  let again: HTMLButtonElement | null = null;
+  let rerunning = false;
+  const rerun = async (target: string, btn: HTMLButtonElement) => {
+    if (rerunning || !view.onLevel) return;
+    rerunning = true;
+    const label = btn.querySelector('.qp-res-adjust-text');
+    const before = label?.textContent ?? '';
+    for (const b of [...adjustButtons, again]) {
+      if (!b) continue;
+      b.disabled = true;
+    }
+    btn.setAttribute('aria-busy', 'true');
+    if (label) label.textContent = 'Compressing…';
+    if (resStatus) {
+      resStatus.dataset.lead = `Compressing again at ${levelName(target)}…`;
+      resStatus.textContent = resStatus.dataset.lead;
+    }
+    try {
+      await view.onLevel(target);
+    } finally {
+      // On success the view has been re-rendered and these nodes are gone;
+      // after a failure, give the buttons back.
+      rerunning = false;
+      for (const b of [...adjustButtons, again]) {
+        if (b) b.disabled = false;
+      }
+      btn.removeAttribute('aria-busy');
+      if (label) label.textContent = before;
+      if (resStatus) {
+        delete resStatus.dataset.lead;
+        resStatus.textContent = '';
+      }
+    }
+  };
+  if (smallerLevel || sharperLevel) {
+    const adjust = el('div', 'qp-res-adjust');
+    adjust.setAttribute('role', 'group');
+    adjust.setAttribute('aria-labelledby', 'qp-res-adjust-label');
+    const lead = el('p', 'qp-res-adjust-label', 'Too big or too blurry? Compress the same file again at the next level.');
+    lead.id = 'qp-res-adjust-label';
+    if (many) lead.textContent = 'Too big or too blurry? Compress the same files again at the next level.';
+    const row = el('div', 'qp-res-adjust-btns');
+    const make = (id: string, icon: string, text: string, target: string) => {
+      const b = el('button', 'qp-btn qp-res-adjust-btn') as HTMLButtonElement;
+      b.type = 'button';
+      b.id = id;
+      b.dataset.level = target;
+      const ico = el('i', `ph ${icon}`);
+      ico.setAttribute('aria-hidden', 'true');
+      b.append(ico, el('span', 'qp-res-adjust-text', `${text} — ${levelName(target)}`));
+      b.addEventListener('click', () => void rerun(target, b));
+      adjustButtons.push(b);
+      row.append(b);
+    };
+    if (smallerLevel) make('qp-compress-smaller', 'ph-arrows-in-simple', 'Make it smaller', smallerLevel);
+    if (sharperLevel) make('qp-compress-sharper', 'ph-sparkle', 'Make it sharper', sharperLevel);
+    resStatus = el('p', 'qp-res-busy');
+    resStatus.id = 'qp-res-status';
+    adjust.append(lead, row, resStatus);
+    box.append(adjust);
+  }
 
   const actions = el('div', 'qp-res-actions');
   if (smaller) {
@@ -259,10 +355,11 @@ export function showCompressResult(view: CompressResultView, onReset: () => void
     });
     actions.append(retry);
   }
-  const again = el('button', 'qp-btn', many ? 'Compress more files' : 'Compress another file') as HTMLButtonElement;
+  again = el('button', 'qp-btn', many ? 'Compress more files' : 'Compress another file') as HTMLButtonElement;
   again.type = 'button';
   again.id = 'qp-compress-again';
   again.addEventListener('click', () => {
+    if (rerunning) return;
     close();
     onReset();
     ($('drop-zone') ?? $('file-input'))?.scrollIntoView?.({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' });

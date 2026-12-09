@@ -56,13 +56,15 @@ async function verify(pdf: Uint8Array, password: string): Promise<boolean> {
 
 function compress(
   pdf: Uint8Array,
-  options: HyperWasmOptions = {}
+  options: HyperWasmOptions = {},
+  removeRestrictions?: boolean
 ): Promise<HyperCompressResponse> {
   return ask({
     id: ++nextId,
     type: 'compress',
     bytes: new Uint8Array(pdf).buffer,
     options,
+    removeRestrictions,
   });
 }
 
@@ -203,6 +205,26 @@ describe('Hyper compress worker', { timeout: 60_000 }, () => {
     // Engine 1.2 would decrypt it; the worker hands back the original.
     expect(Array.from(reply.result.data)).toEqual(Array.from(ownerOnly));
     expect(reply.result.warnings.join('\n')).toMatch(/owner-password/);
+    expect(reply.restricted).toBe(true);
+    expect(reply.restrictionsRemoved).toBe(false);
+  });
+
+  it('removes owner-only protection when content protection is overridden', async () => {
+    const ownerOnly = await lock(await textPdf(), '');
+    const reply = await compress(ownerOnly, { preset: 'medium' }, true);
+    if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
+    expect(reply.restricted).toBe(false);
+    expect(reply.restrictionsRemoved).toBe(true);
+    expect(hasEncryptDictionary(reply.result.data)).toBe(false);
+    const output = await PDFDocument.load(reply.result.data);
+    expect(output.getPageCount()).toBe(2);
+  });
+
+  it('does not flag an unrestricted PDF', async () => {
+    const reply = await compress(await textPdf(), { preset: 'medium' });
+    if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
+    expect(reply.restricted).toBe(false);
+    expect(reply.restrictionsRemoved).toBe(false);
   });
 
   it('returns a signed PDF unchanged', async () => {

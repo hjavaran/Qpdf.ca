@@ -24,13 +24,15 @@ Text itself is tiny. A 100-page text-only report is often well under 1 MB.
 
 ## Start with recommended compression
 
-Open [Compress PDF](/compress-pdf/) and try the **Recommended** level first. It recompresses images to a
+Open [Compress PDF](/compress-pdf/) and try the **Medium (Recommended)** level first. It recompresses images to a
 sensible quality, cleans up fonts and removes unused data, while keeping text selectable and links and forms
 working. Compare the original and new sizes that Qpdf.ca shows, then open the result and zoom in on a scanned page
 or photo to check it.
 
-If the file is still too large, try **Stronger compression**, which lowers image quality further. If the images
-matter — photographs, plans, medical images — try **Higher quality** instead and accept a larger file.
+If the file is still too large, choose **Make it smaller** on the result screen. It compresses the same file again at
+the next level: **High** lowers image resolution and quality further while keeping text readable, and **Extreme**
+gives the smallest file, but small print can become hard to read. If the images matter — photographs, plans, medical
+images — choose **Make it sharper** or the **Low** level instead and accept a larger file.
 
 ## Aim for a target size
 

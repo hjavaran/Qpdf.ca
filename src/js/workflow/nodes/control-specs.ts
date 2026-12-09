@@ -89,7 +89,8 @@ const CONTROL_SPECS: Record<string, Record<string, WorkflowControlSpec>> = {
     compressionLevel: selectSpec(
       ['low', 'Low (Best Quality)'],
       ['medium', 'Medium (Recommended)'],
-      ['high', 'High (Smallest Files)'],
+      ['high', 'High (Smaller Files)'],
+      ['extreme', 'Extreme (Smallest Files)'],
       ['lossless', 'Lossless (No Quality Loss)']
     ),
     targetKilobytes: numberSpec(0, 1048576, 1),

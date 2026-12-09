@@ -4,6 +4,7 @@ import { pdfSocket } from '../sockets';
 import type { SocketData } from '../types';
 import { requirePdfInput, processBatch } from '../types';
 import {
+  compressPresetOptions,
   compressWithHyper,
   resolveCompressLevel,
   targetSizeToBytes,
@@ -74,9 +75,10 @@ export class CompressNode extends BaseWorkflowNode {
 
     return {
       pdf: await processBatch(pdfInputs, async (input) => {
+        // The engine's own presets stop at "high" (our "extreme"), so send
+        // Qpdf.ca's full option set for the level instead of a preset name.
         const result = await compressWithHyper(input.bytes.slice().buffer, {
-          preset: level,
-          options: { grayscale },
+          options: compressPresetOptions(level, { grayscale }),
           targetSizeBytes,
         });
         const pdfBytes = result.data;

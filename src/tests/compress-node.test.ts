@@ -3,6 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import type { ClassicPreset } from 'rete';
 import type { HyperWasmResult } from 'hyper-compress-wasm';
 import type { PDFData } from '../js/workflow/types';
+import { compressPresetOptions } from '../js/utils/compress';
 
 const { compressWithHyper } = vi.hoisted(() => ({
   compressWithHyper: vi.fn(),
@@ -70,23 +71,33 @@ describe('CompressNode', () => {
       .pdf as PDFData;
 
     expect(compressWithHyper).toHaveBeenCalledWith(expect.any(ArrayBuffer), {
-      preset: 'high',
-      options: { grayscale: true },
+      options: compressPresetOptions('high', { grayscale: true }),
       targetSizeBytes: 500 * 1024,
     });
     expect(output.filename).toBe('report_compressed.pdf');
     expect(output.document.getPageCount()).toBe(1);
   });
 
-  it('maps a level from an older workflow and treats 0 KB as no target', async () => {
+  it('sends the Extreme options, which the engine has no preset name for', async () => {
     const node = new CompressNode();
     setText(node, 'compressionLevel', 'extreme');
 
     await node.data({ pdf: [await pdfInput('scan.PDF')] });
 
+    const [, request] = compressWithHyper.mock.calls[0];
+    expect(request).not.toHaveProperty('preset');
+    expect(request.options.maxDpi).toBe(72);
+    expect(request.options.imageQuality).toBe(20);
+  });
+
+  it('maps a level from an older workflow and treats 0 KB as no target', async () => {
+    const node = new CompressNode();
+    setText(node, 'compressionLevel', 'aggressive');
+
+    await node.data({ pdf: [await pdfInput('scan.PDF')] });
+
     expect(compressWithHyper).toHaveBeenCalledWith(expect.any(ArrayBuffer), {
-      preset: 'high',
-      options: { grayscale: false },
+      options: compressPresetOptions('high', { grayscale: false }),
       targetSizeBytes: undefined,
     });
   });

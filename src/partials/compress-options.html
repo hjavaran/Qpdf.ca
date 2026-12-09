@@ -7,7 +7,8 @@
     <select id="compression-level" autocomplete="off" aria-labelledby="qp-level-label" class="qp-cmp-select">
       <option value="low">Low (Best Quality)</option>
       <option value="medium" selected>Medium (Recommended)</option>
-      <option value="high">High (Smallest Files)</option>
+      <option value="high">High (Smaller Files)</option>
+      <option value="extreme">Extreme (Smallest Files)</option>
       <option value="lossless">Lossless (No Quality Loss)</option>
       <option value="custom">Custom</option>
     </select>
@@ -29,7 +30,7 @@
           <span>
             <span class="qp-cmp-check-title">Override content protection</span>
             <span class="qp-cmp-hint">
-              By default Qpdf.ca protects content: digitally signed PDFs are left untouched and pages with text are never turned into images. Turning this on removes signatures from signed PDFs and lets “Rasterize pages” convert text into images (no longer selectable or searchable).
+              By default Qpdf.ca protects content: digitally signed PDFs and PDFs with permission restrictions (for example no printing or no copying) are left untouched, and pages with text are never turned into images. Turning this on removes signatures from signed PDFs, removes permission restrictions so those PDFs can be compressed, and lets “Rasterize pages” convert text into images (no longer selectable or searchable).
             </span>
           </span>
         </label>

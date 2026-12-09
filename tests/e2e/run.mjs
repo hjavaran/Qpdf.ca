@@ -243,6 +243,67 @@ const TESTS = [
     },
   },
   { name: 'compress offline', slug: 'compress-pdf', files: ['image-heavy.pdf'], offline: true, after: clickDownload, validate: expectPages(4) },
+  (() => {
+    // "Make it smaller" on the result view re-runs the same file at High
+    // without selecting it again; the second download must be smaller.
+    let second = null;
+    return {
+      name: 'compress make it smaller (re-run)',
+      slug: 'compress-pdf',
+      files: ['scanned.pdf'],
+      after: async (page) => {
+        await clickDownload(page);
+        const smaller = page.locator('#qp-compress-smaller');
+        if ((await smaller.textContent()).trim() !== 'Make it smaller — High') throw new Error(`button says "${await smaller.textContent()}"`);
+        const dl2 = page.waitForEvent('download', { timeout: 180000 });
+        await smaller.dblclick(); // a double click must start only one run
+        const d = await dl2;
+        second = path.join(ART, 'compress_make_it_smaller_second.pdf');
+        await d.saveAs(second);
+        await page.locator('.qp-res-level', { hasText: 'High (Smaller Files)' }).waitFor({ timeout: 30000 });
+        await page.waitForTimeout(1500); // no second re-run download may follow
+      },
+      validate: async (f, page) => {
+        expectPages(3)(f);
+        expectPages(3)(second);
+        const a = fs.statSync(f).size, b = fs.statSync(second).size;
+        if (!(b < a)) throw new Error(`High (${b}) not smaller than Medium (${a})`);
+        const sharper = (await page.locator('#qp-compress-sharper').textContent()).trim();
+        if (sharper !== 'Make it sharper — Medium') throw new Error(`sharper button says "${sharper}"`);
+        return `Medium ${(a / 1024).toFixed(0)} KB → High ${(b / 1024).toFixed(0)} KB on the same file; "${sharper}" offered`;
+      },
+    };
+  })(),
+  {
+    name: 'compress restricted (left untouched)',
+    slug: 'compress-pdf',
+    files: ['restricted.pdf'],
+    noDownload: true,
+    validate: async (_f, page) => {
+      await page.locator('#alert-modal:not(.hidden)').waitFor({ timeout: 60000 });
+      const msg = (await page.locator('#alert-modal').textContent()).replace(/\s+/g, ' ').trim();
+      if (!/permission restrictions/.test(msg) || !/Override content protection/.test(msg)) throw new Error(`unexpected: ${msg.slice(0, 160)}`);
+      return `left untouched with warning: "${msg.slice(0, 110)}"`;
+    },
+  },
+  {
+    name: 'compress restricted with override',
+    slug: 'compress-pdf',
+    files: ['restricted.pdf'],
+    prepare: async (page) => {
+      await page.locator('.qp-lvl[data-value="custom"]').click();
+      await page.locator('#override-protection').check();
+    },
+    after: clickDownload,
+    validate: async (f, page) => {
+      expectPages(3)(f);
+      const enc = pdfinfo(f).encrypted;
+      if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      const text = await resultText(page);
+      if (!/permission restrictions .* were removed/.test(text)) throw new Error(`no removal note: ${text.slice(0, 160)}`);
+      return 'restrictions removed and said so';
+    },
+  },
   {
     name: 'compress two files (zip)',
     slug: 'compress-pdf',
@@ -508,7 +569,7 @@ TESTS.push({
   prepare: async (p) => {
     await p.locator('#file-display-area .qp-file-ico .ph-file-pdf').waitFor({ state: 'visible', timeout: 10000 });
     const labels = await p.$$eval('.qp-lvl', (els) => els.map((e) => e.querySelector('.qp-lvl-title').textContent.trim()));
-    const want = ['Low (Best Quality)', 'Medium (Recommended)', 'High (Smallest Files)', 'Lossless (No Quality Loss)', 'Custom'];
+    const want = ['Low (Best Quality)', 'Medium (Recommended)', 'High (Smaller Files)', 'Extreme (Smallest Files)', 'Lossless (No Quality Loss)', 'Custom'];
     if (JSON.stringify(labels) !== JSON.stringify(want)) throw new Error('level labels: ' + labels.join(' | '));
     if ((await p.getAttribute('.qp-lvl[data-value="medium"]', 'aria-checked')) !== 'true') throw new Error('medium not default');
     const panel = p.locator('#custom-settings-panel');
