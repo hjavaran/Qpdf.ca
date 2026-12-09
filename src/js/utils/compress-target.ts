@@ -4,7 +4,7 @@
 // resolution, every probe a full high-resolution run, and only then lowers the
 // resolution, straight to quality 5 at 72 dpi. That is slow (up to 11 runs,
 // most at 150 dpi; 65-100 s on 6-page scans) and, for targets between, gives
-// unreadable scans where e.g. 85 dpi at quality 20 still reads well. This
+// unreadable scans where e.g. 100 dpi at quality 15 still reads well. This
 // search walks a ladder that lowers resolution and quality
 // together, predicts which rung fits from the sizes it has measured, and stops
 // as soon as a result uses most of the target. Every probe is a plain engine
@@ -58,8 +58,11 @@ export const TARGET_LADDER: readonly TargetRung[] = [
   { dpi: 100, quality: 35, relSize: 0.41 },
   { dpi: 110, quality: 25, relSize: 0.35 },
   { dpi: 100, quality: 25, relSize: 0.3 },
-  { dpi: 85, quality: 25, relSize: 0.22 },
-  { dpi: 85, quality: 20, relSize: 0.175 },
+  // At about the same size, 100 dpi at quality 15-20 kept figures and
+  // decimal points more legible than 85 dpi at quality 20-25.
+  { dpi: 100, quality: 20, relSize: 0.24 },
+  { dpi: 100, quality: 15, relSize: 0.19 },
+  { dpi: 85, quality: 15, relSize: 0.14 },
   { dpi: 72, quality: 20, relSize: 0.13 },
   { dpi: 72, quality: 10, relSize: 0.078 },
   { dpi: 60, quality: 10, relSize: 0.053 },
