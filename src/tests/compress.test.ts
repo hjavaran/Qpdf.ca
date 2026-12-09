@@ -12,6 +12,7 @@ import {
   hasPdfHeader,
   matchHyperPreset,
   resolveCompressLevel,
+  setHyperOption,
   targetSizeToBytes,
 } from '../js/utils/compress';
 
@@ -86,6 +87,30 @@ describe('applyHyperPreset', () => {
     expect(next.rasterizeText).toBe(true);
     expect(next.removeSignatures).toBe(true);
     expect(matchHyperPreset(next)).toBe('low');
+  });
+});
+
+describe('setHyperOption', () => {
+  it('sets one option and normalises the rest', () => {
+    const medium = normalizeHyperOptions(HYPER_PRESETS.medium);
+    const next = setHyperOption(medium, 'imageQuality', 63);
+    expect(next.imageQuality).toBe(63);
+    expect(matchHyperPreset(next)).toBeNull();
+    expect(matchHyperPreset(setHyperOption(next, 'imageQuality', 50))).toBe(
+      'medium'
+    );
+  });
+
+  it('keeps the deprecated removeAnnots box in step with annotations', () => {
+    const medium = normalizeHyperOptions(HYPER_PRESETS.medium);
+    const on = setHyperOption(medium, 'removeAnnots', true);
+    expect(on.removeAnnots).toBe(true);
+    expect(on.annotations).toBe('flatten');
+    expect(matchHyperPreset(on)).toBeNull();
+    const off = setHyperOption(on, 'removeAnnots', false);
+    expect(off.removeAnnots).toBe(false);
+    expect(off.annotations).toBe('keep');
+    expect(matchHyperPreset(off)).toBe('medium');
   });
 });
 

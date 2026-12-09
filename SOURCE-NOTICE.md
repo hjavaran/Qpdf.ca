@@ -17,7 +17,7 @@ BentoPDF distributes them.
 
 | Package | Licence | What it contains | Where its source is |
 | --- | --- | --- | --- |
-| `hyper-compress-wasm` 1.0.3 (Compress PDF) | AGPL-3.0-only | `engine/hyper-compress.wasm` + JS glue | https://github.com/alam00000/bentopdf-hyper-compress (declared in the package's own `package.json`); its bundled third-party parts are listed in that repository's `NOTICE.md` |
+| `hyper-compress-wasm` 1.2.2 (Compress PDF) | AGPL-3.0-only | `engine/hyper-compress.wasm` + JS glue | https://github.com/alam00000/bentopdf-hyper-compress (declared in the package's own `package.json`); its bundled third-party parts are listed in that repository's `NOTICE.md` |
 | `bentopdf-pdfium` (EditCore, used by Edit PDF / Edit PDF Text / Redact) | AGPL-3.0 (declared in its `package.json`) | `editcore.js`, `editcore.wasm` | https://github.com/alam00000/bentopdf-pdfium-viewer at commit `3f6b6114b166` (see below) |
 | `bentopdf-viewer` 2.9.1 | MIT | EmbedPDF-based viewer bundle | Package `README.md`, upstream BentoPDF repository |
 

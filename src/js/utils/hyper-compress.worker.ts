@@ -36,7 +36,30 @@ self.onmessage = async (e: MessageEvent<HyperCompressRequest>) => {
       return;
     }
     const { options } = request;
-    const result = await compress(input, options);
+    let result = await compress(input, options);
+    if (
+      !options.password &&
+      hasEncryptKey(input) &&
+      !hasEncryptKey(result.data)
+    ) {
+      // Engine 1.2 decrypts owner-password-only PDFs (they open without a
+      // password) and writes them out unencrypted, dropping their permission
+      // restrictions. 1.0 kept the encryption. Without the owner password we
+      // cannot put it back, so return the original rather than strip it.
+      result = {
+        ...result,
+        data: input,
+        compressedSize: input.length,
+        metTarget:
+          options.targetSizeBytes != null && options.targetSizeBytes > 0
+            ? input.length <= options.targetSizeBytes
+            : null,
+        warnings: [
+          ...result.warnings,
+          'the PDF has owner-password restrictions that compressing would remove, so the original was kept',
+        ],
+      };
+    }
     if (
       !result.signed &&
       result.compressedSize === result.originalSize &&

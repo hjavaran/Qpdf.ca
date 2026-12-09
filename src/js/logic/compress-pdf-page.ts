@@ -34,6 +34,7 @@ import {
   hasPdfHeader,
   matchHyperPreset,
   resolveCompressLevel,
+  setHyperOption,
   targetSizeToBytes,
   verifyHyperPassword,
 } from '../utils/compress.js';
@@ -649,7 +650,7 @@ onPageReady(() => {
     hyperOptionsRoot
       ? renderHyperOptions(hyperOptionsRoot, (key, value) => {
           if (value !== null) {
-            options = normalizeHyperOptions({ ...options, [key]: value });
+            options = setHyperOption(options, key, value);
           }
           syncOptionControls(options);
           syncLevel();

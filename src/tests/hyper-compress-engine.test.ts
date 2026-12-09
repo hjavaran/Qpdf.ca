@@ -200,6 +200,9 @@ describe('Hyper compress worker', { timeout: 60_000 }, () => {
     if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
     expect(hasEncryptDictionary(reply.result.data)).toBe(true);
     expect(await verify(reply.result.data, '')).toBe(true);
+    // Engine 1.2 would decrypt it; the worker hands back the original.
+    expect(Array.from(reply.result.data)).toEqual(Array.from(ownerOnly));
+    expect(reply.result.warnings.join('\n')).toMatch(/owner-password/);
   });
 
   it('returns a signed PDF unchanged', async () => {

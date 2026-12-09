@@ -57,6 +57,19 @@ export function applyHyperPreset(
   });
 }
 
+export function setHyperOption(
+  options: HyperCompressOptions,
+  key: keyof HyperCompressOptions,
+  value: number | boolean
+): HyperCompressOptions {
+  const next: HyperCompressOptions = { ...options, [key]: value };
+  // removeAnnots is a deprecated alias for annotations: 'flatten' since engine
+  // 1.2, and normalizeHyperOptions only maps it one way (true -> 'flatten').
+  // The Custom panel's checkbox drives both so unticking it undoes the effect.
+  if (key === 'removeAnnots') next.annotations = value ? 'flatten' : 'keep';
+  return normalizeHyperOptions(next);
+}
+
 export function matchHyperPreset(
   options: HyperCompressOptions
 ): CompressLevel | null {
