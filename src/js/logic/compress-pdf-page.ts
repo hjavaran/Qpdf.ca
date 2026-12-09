@@ -30,6 +30,7 @@ import {
   applyHyperPreset,
   compressPresetOptions,
   compressWithHyper,
+  describeTargetProgress,
   hasPdfHeader,
   matchHyperPreset,
   resolveCompressLevel,
@@ -53,7 +54,11 @@ async function compressFile(
   request: QpdfCompressRequest,
   onProgress: (event: BwProgressEvent) => void
 ): Promise<QpdfCompressResult> {
-  if (!request.blackAndWhite) return compressWithHyper(pdf, request);
+  if (!request.blackAndWhite) {
+    return compressWithHyper(pdf, request, (progress) =>
+      onProgress({ phase: 'target', progress })
+    );
+  }
   const { compressBlackAndWhite } = await import('../utils/compress-bw.js');
   return compressBlackAndWhite(pdf, request, onProgress);
 }
@@ -76,7 +81,9 @@ function bwProgressText(event: BwProgressEvent, lead = ''): string {
           page: event.page,
           pages: event.pages,
         })
-      : trText('Compressing...');
+      : event.phase === 'target'
+        ? describeTargetProgress(event.progress)
+        : trText('Compressing...');
   return lead ? `${lead} ${text}` : text;
 }
 

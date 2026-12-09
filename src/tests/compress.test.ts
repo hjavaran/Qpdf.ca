@@ -352,6 +352,25 @@ describe('Hyper worker bridge', () => {
     });
   });
 
+  it('passes target-search progress on and keeps waiting for the result', async () => {
+    const progress: string[] = [];
+    const pending = bridge.compressWithHyper(
+      textBuffer('%PDF-1.7 body'),
+      { preset: 'medium', targetSizeBytes: 1000 },
+      (p) => progress.push(bridge.describeTargetProgress(p))
+    );
+    const worker = FakeWorker.instances[0];
+    const id = worker.lastId();
+    worker.reply({ id, type: 'progress', progress: { step: 1, estimate: 2 } });
+    worker.reply({ id, type: 'progress', progress: { step: 2, estimate: 2 } });
+    worker.reply({ id, type: 'result', result: sampleResult });
+    await expect(pending).resolves.toMatchObject(sampleResult);
+    expect(progress).toEqual([
+      'Trying a smaller setting (1 of ~2)...',
+      'Trying a smaller setting (2 of ~2)...',
+    ]);
+  });
+
   it('reports a wrong password as decrypt_failed and keeps the worker', async () => {
     const pending = bridge.compressWithHyper(textBuffer('%PDF-1.7'), {
       password: 'nope',
@@ -412,7 +431,28 @@ describe('Hyper worker bridge', () => {
     const pdf = textBuffer('%PDF-1.7');
     const request = { blackAndWhite: true, preset: 'high' as const };
     await expect(bridge.compressWithHyper(pdf, request)).resolves.toBe('done');
-    expect(bw.compressBlackAndWhite).toHaveBeenCalledWith(pdf, request);
+    expect(bw.compressBlackAndWhite).toHaveBeenCalledWith(
+      pdf,
+      request,
+      undefined
+    );
     expect(FakeWorker.instances).toHaveLength(0);
+  });
+
+  it('passes target-search progress on from the black-and-white step', async () => {
+    bw.compressBlackAndWhite.mockImplementationOnce(
+      async (_pdf: ArrayBuffer, _request: unknown, onProgress) => {
+        onProgress?.({ phase: 'convert', page: 1, pages: 1 });
+        onProgress?.({ phase: 'target', progress: { step: 1, estimate: 2 } });
+        return 'done';
+      }
+    );
+    const seen: unknown[] = [];
+    await bridge.compressWithHyper(
+      textBuffer('%PDF-1.7'),
+      { blackAndWhite: true, targetSizeBytes: 1000 },
+      (progress) => seen.push(progress)
+    );
+    expect(seen).toEqual([{ step: 1, estimate: 2 }]);
   });
 });

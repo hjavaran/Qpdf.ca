@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { crc32, deflateSync } from 'zlib';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import type { HyperWasmOptions } from 'hyper-compress-wasm';
 import type {
@@ -38,7 +39,9 @@ async function ask(
 ): Promise<HyperCompressResponse> {
   if (!scope.onmessage) throw new Error('the worker did not start');
   await scope.onmessage({ data: request });
-  const reply = replies.find((message) => message.id === request.id);
+  const reply = replies.find(
+    (message) => message.id === request.id && message.type !== 'progress'
+  );
   if (!reply) throw new Error(`no reply to request ${request.id}`);
   return reply;
 }
@@ -114,6 +117,53 @@ async function signedPdf(): Promise<Uint8Array> {
     doc.context.obj({ Type: 'Sig', Filter: 'Adobe.PPKLite' })
   );
   doc.catalog.set(PDFName.of('Perms'), doc.context.obj({ DocMDP: signature }));
+  return doc.save();
+}
+
+/** A grey PNG of smooth shading plus noise: compresses like a scan. */
+function scanLikePng(width: number, height: number): Uint8Array {
+  let seed = 7;
+  const noise = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed >> 16) % 48;
+  };
+  const rows = Buffer.alloc((width + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width + 1);
+    for (let x = 0; x < width; x++) {
+      const ink = (x >> 4) % 6 === 0 || (y >> 3) % 5 === 0 ? 120 : 0;
+      rows[row + 1 + x] = 230 - ink - noise() + ((x + y) >> 6);
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(type, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])));
+    return Buffer.concat([head, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 0, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Two letter-size pages, each one full-page 200 dpi grey image. */
+async function scannedPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const image = await doc.embedPng(scanLikePng(1700, 2200));
+  for (let i = 0; i < 2; i++) {
+    doc
+      .addPage([612, 792])
+      .drawImage(image, { x: 0, y: 0, width: 612, height: 792 });
+  }
   return doc.save();
 }
 
@@ -244,5 +294,44 @@ describe('Hyper compress worker', { timeout: 60_000 }, () => {
     expect(reply.result.metTarget).toBe(false);
     const output = await PDFDocument.load(reply.result.data);
     expect(output.getPageCount()).toBe(2);
+  });
+
+  it('searches for a target size with plain runs and reports progress', async () => {
+    const scan = await scannedPdf();
+    const first = await compress(scan, { preset: 'medium' });
+    if (first.type !== 'result') throw new Error(`unexpected ${first.type}`);
+    const target = Math.floor(first.result.compressedSize * 0.4);
+    const from = replies.length;
+    const reply = await compress(scan, {
+      preset: 'medium',
+      targetSizeBytes: target,
+    });
+    if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
+    expect(reply.result.metTarget).toBe(true);
+    expect(reply.result.compressedSize).toBeLessThanOrEqual(target);
+    expect(reply.result.warnings).toEqual([]);
+    const output = await PDFDocument.load(reply.result.data);
+    expect(output.getPageCount()).toBe(2);
+    const progress = replies
+      .slice(from)
+      .filter(
+        (message) => message.id === reply.id && message.type === 'progress'
+      );
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.length).toBeLessThan(6);
+  });
+
+  it('keeps one run when the requested settings already fit the target', async () => {
+    const scan = await scannedPdf();
+    const from = replies.length;
+    const reply = await compress(scan, {
+      preset: 'medium',
+      targetSizeBytes: scan.length,
+    });
+    if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
+    expect(reply.result.metTarget).toBe(true);
+    expect(replies.slice(from).filter((m) => m.type === 'progress')).toEqual(
+      []
+    );
   });
 });

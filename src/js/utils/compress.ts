@@ -5,6 +5,7 @@ import {
 } from 'hyper-compress-wasm';
 import type { HyperCompressOptions } from 'hyper-compress-wasm';
 import type {
+  HyperCompressProgress,
   HyperCompressRequest,
   HyperCompressResponse,
   QpdfCompressLevel,
@@ -159,6 +160,7 @@ const hyperJobs = new Map<
   {
     resolve: (message: HyperCompressResponse) => void;
     reject: (err: Error) => void;
+    onProgress?: (progress: HyperCompressProgress) => void;
   }
 >();
 
@@ -180,6 +182,10 @@ function getHyperWorker(): Worker {
     const message = e.data;
     const job = hyperJobs.get(message.id);
     if (!job) return;
+    if (message.type === 'progress') {
+      job.onProgress?.(message.progress);
+      return;
+    }
     hyperJobs.delete(message.id);
     if (message.type !== 'error') {
       job.resolve(message);
@@ -215,19 +221,25 @@ function getHyperWorker(): Worker {
 
 function postToHyper(
   build: (id: number) => HyperCompressRequest,
-  transfer: ArrayBuffer
+  transfer: ArrayBuffer,
+  onProgress?: (progress: HyperCompressProgress) => void
 ): Promise<HyperCompressResponse> {
   const worker = getHyperWorker();
   const id = ++nextHyperJobId;
   return new Promise((resolve, reject) => {
-    hyperJobs.set(id, { resolve, reject });
+    hyperJobs.set(id, { resolve, reject, onProgress });
     worker.postMessage(build(id), [transfer]);
   });
 }
 
+/**
+ * onProgress is called while a size target is being searched for (see
+ * compress-target.ts); describeTargetProgress turns it into loader text.
+ */
 export async function compressWithHyper(
   pdf: ArrayBuffer,
-  request: QpdfCompressRequest
+  request: QpdfCompressRequest,
+  onProgress?: (progress: HyperCompressProgress) => void
 ): Promise<QpdfCompressResult> {
   if (!hasPdfHeader(pdf)) {
     throw new HyperError(
@@ -239,7 +251,14 @@ export async function compressWithHyper(
   if (blackAndWhite) {
     // Qpdf.ca's own pre-step; it calls back here for the engine passes.
     const { compressBlackAndWhite } = await import('./compress-bw.js');
-    return compressBlackAndWhite(pdf, request);
+    return compressBlackAndWhite(
+      pdf,
+      request,
+      onProgress &&
+        ((event) => {
+          if (event.phase === 'target') onProgress(event.progress);
+        })
+    );
   }
   const message = await postToHyper(
     (id) => ({
@@ -249,7 +268,8 @@ export async function compressWithHyper(
       options,
       ...(removeRestrictions ? { removeRestrictions } : {}),
     }),
-    pdf
+    pdf,
+    onProgress
   );
   if (message.type !== 'result') {
     throw new HyperError(
@@ -279,4 +299,13 @@ export async function verifyHyperPassword(
     );
   }
   return message.valid;
+}
+
+export function describeTargetProgress(
+  progress: HyperCompressProgress
+): string {
+  return trText('Trying a smaller setting ({{step}} of ~{{estimate}})...', {
+    step: progress.step,
+    estimate: progress.estimate,
+  });
 }

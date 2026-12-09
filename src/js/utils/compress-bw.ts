@@ -17,6 +17,7 @@ import type { HyperCompressOptions } from 'hyper-compress-wasm';
 import type {
   BwOutcome,
   BwSkipReason,
+  HyperCompressProgress,
   QpdfCompressRequest,
   QpdfCompressResult,
 } from '@/types';
@@ -31,7 +32,9 @@ import type { BwPixels, BwRequest, BwResponse } from './bw-protocol.js';
 /** Progress: before each page is examined (1-based), then the engine pass. */
 export type BwProgressEvent =
   | { phase: 'convert'; page: number; pages: number }
-  | { phase: 'compress' };
+  | { phase: 'compress' }
+  /** The final engine pass is searching for the size target. */
+  | { phase: 'target'; progress: HyperCompressProgress };
 export type BwProgress = (event: BwProgressEvent) => void;
 
 class BwWorkerClient {
@@ -339,11 +342,15 @@ export async function compressBlackAndWhite(
   }
 
   onProgress?.({ phase: 'compress' });
-  const result = await compressWithHyper(work, {
-    ...engineRequest,
-    password: pre ? '' : request.password,
-    options: bwEngineOptions(request.options, outcome.converted),
-  });
+  const result = await compressWithHyper(
+    work,
+    {
+      ...engineRequest,
+      password: pre ? '' : request.password,
+      options: bwEngineOptions(request.options, outcome.converted),
+    },
+    (progress) => onProgress?.({ phase: 'target', progress })
+  );
   return {
     ...result,
     originalSize,

@@ -209,7 +209,8 @@ describe('Compress PDF page', () => {
     expect(mocks.downloadFile.mock.calls[0][1]).toBe('locked-compressed.pdf');
     expect(mocks.compressWithHyper).toHaveBeenCalledWith(
       expect.any(ArrayBuffer),
-      expect.objectContaining({ password: PASSWORD })
+      expect.objectContaining({ password: PASSWORD }),
+      expect.any(Function)
     );
     expect(
       document.getElementById('qp-compress-result')?.textContent
@@ -286,7 +287,8 @@ describe('Compress PDF page', () => {
     expect(message).toContain('Override content protection');
     expect(mocks.compressWithHyper).toHaveBeenCalledWith(
       expect.any(ArrayBuffer),
-      expect.objectContaining({ removeRestrictions: false })
+      expect.objectContaining({ removeRestrictions: false }),
+      expect.any(Function)
     );
     expect(mocks.downloadFile).not.toHaveBeenCalled();
   });
@@ -308,7 +310,8 @@ describe('Compress PDF page', () => {
     await waitForResult();
     expect(mocks.compressWithHyper).toHaveBeenCalledWith(
       expect.any(ArrayBuffer),
-      expect.objectContaining({ removeRestrictions: true })
+      expect.objectContaining({ removeRestrictions: true }),
+      expect.any(Function)
     );
     expect(
       document.getElementById('qp-compress-result')?.textContent

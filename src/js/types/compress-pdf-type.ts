@@ -34,7 +34,14 @@ export type HyperCompressRequest =
     }
   | { id: number; type: 'verify'; bytes: ArrayBuffer; password: string };
 
+/** Progress of a target-size search: smaller setting `step` of about `estimate`. */
+export interface HyperCompressProgress {
+  step: number;
+  estimate: number;
+}
+
 export type HyperCompressResponse =
+  | { id: number; type: 'progress'; progress: HyperCompressProgress }
   | {
       id: number;
       type: 'result';

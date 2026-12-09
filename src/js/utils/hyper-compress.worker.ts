@@ -1,5 +1,6 @@
 import { compress, verifyPassword, HyperError } from 'hyper-compress-wasm';
 import type { HyperCompressRequest, HyperCompressResponse } from '@/types';
+import { searchTargetSize } from './compress-target.js';
 
 const ENCRYPT_KEY = new TextEncoder().encode('/Encrypt');
 
@@ -36,7 +37,22 @@ self.onmessage = async (e: MessageEvent<HyperCompressRequest>) => {
       return;
     }
     const { options, removeRestrictions } = request;
-    let result = await compress(input, options);
+    let result = await searchTargetSize((o) => compress(input, o), options, {
+      // The owner-password guard below returns the original anyway.
+      keepFirstRun: (first) =>
+        !removeRestrictions &&
+        !options.password &&
+        hasEncryptKey(input) &&
+        !hasEncryptKey(first.data),
+      onProgress: (progress) => {
+        const message: HyperCompressResponse = {
+          id,
+          type: 'progress',
+          progress,
+        };
+        self.postMessage(message);
+      },
+    });
     let restricted = false;
     let restrictionsRemoved = false;
     if (
