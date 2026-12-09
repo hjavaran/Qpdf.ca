@@ -13,7 +13,7 @@
 // a document has been selected.
 
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,13 @@ const pdfinfo = (f) => {
   return { pages: Number(get('Pages')), encrypted: get('Encrypted'), author: get('Author'), title: get('Title'), raw: out };
 };
 const pdftext = (f) => sh('pdftotext', ['-layout', f, '-']);
+// Output that loads but whose streams cannot be decoded makes pdftotext print
+// "Syntax Error ... Unknown compression method" (stderr) and lose the text.
+const expectReadableText = (f) => {
+  const r = spawnSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' });
+  if (/Syntax Error/.test(r.stderr)) throw new Error(`unreadable streams: ${r.stderr.trim().split('\n')[0]}`);
+  if (!/QPDF Test Document/.test(r.stdout)) throw new Error('text lost');
+};
 const py = (code) => sh('python3', ['-c', code]);
 const STATIC = /^\/(assets|wasm|vendor|pdfjs-viewer|pdfjs-annotation-viewer|images|locales|workers|libreoffice-wasm)\/|^\/(qpdf\.wasm|sRGB_IEC61966-2-1_no_black_scaling\.icc|favicon\.ico|site\.webmanifest|offline-manifest\.json|build-assets\.json|sw\.js|config\.json|theme-init\.js)$/;
 
@@ -309,11 +316,48 @@ const TESTS = [
       expectPages(3)(f);
       const enc = pdfinfo(f).encrypted;
       if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      expectReadableText(f);
       const text = await resultText(page);
       if (!/permission restrictions .* were removed/.test(text)) throw new Error(`no removal note: ${text.slice(0, 160)}`);
-      return 'restrictions removed and said so';
+      return 'restrictions removed and said so; text readable';
     },
   },
+  {
+    name: 'compress restricted black and white with override',
+    slug: 'compress-pdf',
+    files: ['restricted.pdf'],
+    prepare: async (page) => {
+      await page.locator('#bw-scan').check();
+      await page.locator('.qp-lvl[data-value="custom"]').click();
+      await page.locator('#override-protection').check();
+    },
+    after: clickDownload,
+    validate: async (f) => {
+      expectPages(3)(f);
+      const enc = pdfinfo(f).encrypted;
+      if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      expectReadableText(f);
+      return 'restrictions removed; text readable';
+    },
+  },
+  ...[false, true].map((bw) => ({
+    name: `compress password-protected${bw ? ' black and white' : ''}`,
+    slug: 'compress-pdf',
+    files: ['encrypted.pdf'],
+    prepare: async (page) => {
+      await page.locator('input[type="password"]').first().fill('test-pass-123');
+      await page.waitForTimeout(2000); // the password is checked as it is typed
+      if (bw) await page.locator('#bw-scan').check();
+    },
+    after: clickDownload,
+    validate: async (f) => {
+      expectPages(3)(f);
+      const enc = pdfinfo(f).encrypted;
+      if (!/^no/.test(enc)) throw new Error(`still encrypted: ${enc}`);
+      expectReadableText(f);
+      return 'unlocked; text readable';
+    },
+  })),
   {
     name: 'compress two files (zip)',
     slug: 'compress-pdf',

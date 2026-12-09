@@ -23,6 +23,7 @@ const scope: WorkerScope = {
     replies.push(message);
   },
 };
+const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
 vi.stubGlobal('self', scope);
 await import('../js/utils/hyper-compress.worker');
 
@@ -38,6 +39,9 @@ async function ask(
   request: HyperCompressRequest
 ): Promise<HyperCompressResponse> {
   if (!scope.onmessage) throw new Error('the worker did not start');
+  // pdf.js (used below to check outputs are readable) replaces globalThis.self
+  // when it sets up its in-process worker; stand in for the worker scope again.
+  vi.stubGlobal('self', scope);
   await scope.onmessage({ data: request });
   const reply = replies.find(
     (message) => message.id === request.id && message.type !== 'progress'
@@ -167,6 +171,48 @@ async function scannedPdf(): Promise<Uint8Array> {
   return doc.save();
 }
 
+/**
+ * The text pdf.js extracts from each page. Catches output that loads (page
+ * count, no /Encrypt) but whose content streams cannot be decoded.
+ */
+async function pageTexts(pdf: Uint8Array): Promise<string[]> {
+  const doc = await pdfjs.getDocument({ data: pdf.slice(), verbosity: 0 })
+    .promise;
+  const texts: string[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const content = await (await doc.getPage(n)).getTextContent();
+    texts.push(
+      content.items.map((item) => ('str' in item ? item.str : '')).join('')
+    );
+  }
+  await doc.destroy();
+  return texts;
+}
+
+const TEXT_PAGES = ['First page', 'Second page'];
+
+/** Owner-password-only encryptions (empty user password) qpdf can write. */
+const OWNER_ONLY_ENCRYPTIONS: [string, string[]][] = [
+  [
+    'RC4-40',
+    ['--allow-weak-crypto', '--encrypt', '', OWNER_PASSWORD, '40', '--'],
+  ],
+  [
+    'RC4-128',
+    [
+      '--allow-weak-crypto',
+      '--encrypt',
+      '',
+      OWNER_PASSWORD,
+      '128',
+      '--use-aes=n',
+      '--',
+    ],
+  ],
+  ['AES-128', ['--encrypt', '', OWNER_PASSWORD, '128', '--use-aes=y', '--']],
+  ['AES-256', ['--encrypt', '', OWNER_PASSWORD, '256', '--']],
+];
+
 function hasEncryptDictionary(pdf: Uint8Array): boolean {
   return new TextDecoder('latin1').decode(pdf).includes('/Encrypt');
 }
@@ -193,6 +239,7 @@ describe('Hyper compress worker', { timeout: 60_000 }, () => {
     expect(hasEncryptDictionary(reply.result.data)).toBe(false);
     const output = await PDFDocument.load(reply.result.data);
     expect(output.getPageCount()).toBe(2);
+    expect(await pageTexts(reply.result.data)).toEqual(TEXT_PAGES);
   });
 
   it('refuses a locked PDF without its password', async () => {
@@ -259,15 +306,41 @@ describe('Hyper compress worker', { timeout: 60_000 }, () => {
     expect(reply.restrictionsRemoved).toBe(false);
   });
 
-  it('removes owner-only protection when content protection is overridden', async () => {
-    const ownerOnly = await lock(await textPdf(), '');
-    const reply = await compress(ownerOnly, { preset: 'medium' }, true);
+  it('removes owner-only protection, with readable output, when content protection is overridden', async () => {
+    const text = await textPdf();
+    for (const [name, args] of OWNER_ONLY_ENCRYPTIONS) {
+      const ownerOnly = await qpdf(text, args);
+      expect(await verify(ownerOnly, ''), name).toBe(true);
+      const reply = await compress(ownerOnly, { preset: 'medium' }, true);
+      if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
+      expect(reply.restricted, name).toBe(false);
+      expect(reply.restrictionsRemoved, name).toBe(true);
+      expect(hasEncryptDictionary(reply.result.data), name).toBe(false);
+      // Engine 1.2.2 given no password wrote undecodable streams here.
+      expect(await pageTexts(reply.result.data), name).toEqual(TEXT_PAGES);
+    }
+  });
+
+  it('searches for a target on an owner-only PDF with readable output', async () => {
+    const ownerOnly = await lock(await scannedPdf(), '');
+    const first = await compress(ownerOnly, { preset: 'medium' }, true);
+    if (first.type !== 'result') throw new Error(`unexpected ${first.type}`);
+    const target = Math.floor(first.result.compressedSize * 0.4);
+    const reply = await compress(
+      ownerOnly,
+      { preset: 'medium', targetSizeBytes: target },
+      true
+    );
     if (reply.type !== 'result') throw new Error(`unexpected ${reply.type}`);
-    expect(reply.restricted).toBe(false);
+    expect(reply.result.metTarget).toBe(true);
     expect(reply.restrictionsRemoved).toBe(true);
-    expect(hasEncryptDictionary(reply.result.data)).toBe(false);
-    const output = await PDFDocument.load(reply.result.data);
-    expect(output.getPageCount()).toBe(2);
+    const doc = await pdfjs.getDocument({
+      data: reply.result.data.slice(),
+      verbosity: 0,
+    }).promise;
+    const ops = await (await doc.getPage(1)).getOperatorList();
+    expect(ops.fnArray.length).toBeGreaterThan(0);
+    await doc.destroy();
   });
 
   it('does not flag an unrestricted PDF', async () => {

@@ -279,21 +279,11 @@ export async function compressBlackAndWhite(
       // not happen unless its signatures are being removed anyway. Let the
       // engine decrypt (and apply today's signature and restriction rules)
       // without touching any image first.
-      // An owner-password-only PDF opens with an empty password, but engine
-      // 1.2.2 only decrypts it properly when given a non-empty one; its
-      // first line counts, so "\n" means "the empty password". Only when
-      // the user chose to remove such restrictions anyway.
-      const ownerOnly =
-        opened.status === 'encrypted' &&
-        !request.password &&
-        request.removeRestrictions === true;
       pre = await compressWithHyper(work.slice(0), {
         ...engineRequest,
         targetSizeBytes: undefined,
         options: prepassOptions(request.options),
-        ...(ownerOnly ? { password: '\n' } : {}),
       });
-      if (ownerOnly) pre = { ...pre, restrictionsRemoved: true };
       if (pre.signed || pre.restricted) {
         return {
           ...pre,
