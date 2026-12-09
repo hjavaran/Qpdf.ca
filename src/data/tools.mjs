@@ -100,6 +100,7 @@ export const TOOLS = [
     ],
     notes: [
       'Results depend on the document. Scans and photo-heavy files usually shrink the most; text-only PDFs are often already compact and may barely change.',
+      'For scanned text such as statements, letters and forms, tick “Scanned document: convert to black and white”. Each scanned page becomes a sharp black-and-white image, usually several times smaller than with the colour levels. Colour, photos, stamps and highlighter marks are lost or turned black or white, so leave it off when colour matters. Pages that are not plain scans are left as they are.',
       'Digitally signed PDFs are left untouched by default because any change invalidates the signature. So are PDFs with permission restrictions (for example on printing or copying), because compressing them would remove the restrictions. You can override this in Custom Settings, but the signatures or restrictions will be removed.',
       'The “Rasterize pages” custom option turns pages into images: text stops being selectable or searchable. It is off by default and is not applied to pages that contain text unless you override content protection.',
       'Very large files (hundreds of MB) are limited by your device’s memory. Close other tabs if a large file fails.',
@@ -108,7 +109,7 @@ export const TOOLS = [
     ],
     related: ['compress-pdf-to-4mb', 'compress-pdf-to-3mb', 'compress-pdf-to-2mb', 'merge-pdf', 'split-pdf', 'remove-metadata'],
     guides: ['ircc-pdf-upload-limits', 'compress-bank-statements-ircc', 'federal-court-pdf-efiling', 'bc-supreme-court-pd72-pdf'],
-    kw: 'reduce size shrink smaller optimize optimise file size email upload limit ircc',
+    kw: 'reduce size shrink smaller optimize optimise file size email upload limit ircc scan black and white',
     engine: 'core',
   },
   {

@@ -181,6 +181,16 @@ const expectPages = (n) => (f) => {
   if (i.pages !== n) throw new Error(`expected ${n} pages, got ${i.pages}`);
   return `${n} pages`;
 };
+// Images listed by pdfimages: page, colour space, bits per component, encoding.
+const bwImages = (f) =>
+  sh('pdfimages', ['-list', f])
+    .split('\n')
+    .slice(2)
+    .filter((l) => l.trim())
+    .map((l) => {
+      const c = l.trim().split(/\s+/);
+      return { page: c[0], width: c[3], height: c[4], color: c[5], bpc: c[7], enc: c[8] };
+    });
 const resultText = async (page) => ((await page.locator('#qp-compress-result').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 // Qpdf.ca downloads the result automatically; just wait for the results view.
 const clickDownload = async (page) => {
@@ -310,6 +320,65 @@ const TESTS = [
     files: ['image-heavy.pdf', 'scanned.pdf'],
     after: clickDownload,
     validate: async (f, page) => `zip with ${sh('unzip', ['-l', f]).split('\n').filter((l) => /\.pdf$/.test(l)).length} PDFs; card: "${(await resultText(page)).slice(0, 90)}"`,
+  },
+  // Scanned document → black and white: the hint appears for a scan, ticking
+  // it turns every scanned page into a 1-bit image, and text pages are kept.
+  {
+    name: 'compress scanned black and white',
+    slug: 'compress-pdf',
+    files: ['scanned.pdf'],
+    prepare: async (page) => {
+      await page.locator('#bw-scan-hint').waitFor({ state: 'visible', timeout: 60000 });
+      await page.locator('#bw-scan').check();
+      if (await page.locator('#bw-scan-hint').isVisible()) throw new Error('hint still shown after ticking the box');
+    },
+    after: clickDownload,
+    timeout: 300000,
+    validate: async (f, page) => {
+      expectPages(3)(f);
+      const images = bwImages(f);
+      if (images.length !== 3 || images.some((i) => i.bpc !== '1' || i.color !== 'gray')) throw new Error(`expected three 1-bit images, got ${JSON.stringify(images)}`);
+      const b = fs.statSync(fx('scanned.pdf')).size, a = fs.statSync(f).size;
+      if (a > 3 * 50 * 1024) throw new Error(`too big for black and white: ${a} B`);
+      const text = await resultText(page);
+      if (!/Converted 3 of 3 pages to black and white/.test(text)) throw new Error(`no black-and-white note: ${text.slice(0, 160)}`);
+      if (await page.locator('#qp-compress-smaller').count()) throw new Error('"Make it smaller" offered although every page is black and white');
+      return `hint shown; ${(b / 1048576).toFixed(2)} MB → ${(a / 1024).toFixed(0)} KB, 3 × ${images[0].width}x${images[0].height} 1-bit ${images[0].enc}`;
+    },
+  },
+  {
+    name: 'compress mixed black and white keeps text',
+    slug: 'compress-pdf',
+    files: ['scan-mixed.pdf'],
+    prepare: async (page) => {
+      await page.locator('#bw-scan-hint').waitFor({ state: 'visible', timeout: 60000 });
+      await page.locator('#bw-scan').check();
+    },
+    after: clickDownload,
+    timeout: 300000,
+    validate: async (f, page) => {
+      expectPages(2)(f);
+      if (!/QPDF Test Document/.test(pdftext(f))) throw new Error('text page lost its text');
+      const images = bwImages(f);
+      if (images.length !== 1 || images[0].page !== '1' || images[0].bpc !== '1') throw new Error(`expected one 1-bit image on page 1, got ${JSON.stringify(images)}`);
+      const text = await resultText(page);
+      if (!/Converted 1 of 2 pages to black and white\. Left as they were: 1 with text or drawings\./.test(text)) throw new Error(`unexpected note: ${text.slice(0, 200)}`);
+      return 'scan page 1-bit, text page kept with its text; note lists the skipped page';
+    },
+  },
+  {
+    name: 'compress text PDF has no scan hint',
+    slug: 'compress-pdf',
+    files: ['text.pdf'],
+    prepare: async (page) => {
+      await page.waitForTimeout(6000); // the scan check takes about a second here
+      if (await page.locator('#bw-scan-hint').isVisible()) throw new Error('scan hint shown for a text PDF');
+    },
+    after: clickDownload,
+    validate: async (f) => {
+      expectPages(3)(f);
+      return 'no hint after 6 s';
+    },
   },
   {
     name: 'compress to 2 MB target',

@@ -280,6 +280,9 @@ class FakeWorker {
   }
 }
 
+const bw = vi.hoisted(() => ({ compressBlackAndWhite: vi.fn() }));
+vi.mock('../js/utils/compress-bw.js', () => bw);
+
 const sampleResult: HyperWasmResult = {
   data: new Uint8Array([1, 2, 3]),
   originalSize: 10,
@@ -402,6 +405,14 @@ describe('Hyper worker bridge', () => {
     await expect(
       bridge.compressWithHyper(textBuffer('just text'), {})
     ).rejects.toMatchObject({ message: 'This file is not a valid PDF.' });
+    expect(FakeWorker.instances).toHaveLength(0);
+  });
+  it('hands a black-and-white request to the black-and-white step', async () => {
+    bw.compressBlackAndWhite.mockResolvedValueOnce('done');
+    const pdf = textBuffer('%PDF-1.7');
+    const request = { blackAndWhite: true, preset: 'high' as const };
+    await expect(bridge.compressWithHyper(pdf, request)).resolves.toBe('done');
+    expect(bw.compressBlackAndWhite).toHaveBeenCalledWith(pdf, request);
     expect(FakeWorker.instances).toHaveLength(0);
   });
 });

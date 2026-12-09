@@ -53,12 +53,41 @@ export type HyperCompressResponse =
 /** What the page asks of the worker bridge: engine options plus Qpdf.ca's own. */
 export interface QpdfCompressRequest extends HyperWasmOptions {
   removeRestrictions?: boolean;
+  /**
+   * "Scanned document: convert to black and white". Qpdf.ca's own step, run
+   * before the engine (utils/compress-bw.ts); not an engine option.
+   */
+  blackAndWhite?: boolean;
+}
+
+/** Why a page was not converted to black and white. */
+export type BwSkipReason =
+  /** Not a plain scan: visible text, drawings, no image or several images. */
+  | 'not-scan'
+  /** Looks like a photograph or dark artwork rather than a document. */
+  | 'photo'
+  /** Below 100 DPI: too coarse to threshold legibly. */
+  | 'low-res'
+  /** Its image is black and white (1-bit) already. */
+  | 'already-bw'
+  /** Its image could not be decoded or replaced. */
+  | 'unreadable';
+
+/** What the black-and-white step did to one file. */
+export interface BwOutcome {
+  pages: number;
+  converted: number;
+  skipped: Partial<Record<BwSkipReason, number>>;
+  /** Why the file was not converted at all, when it was not even examined. */
+  notApplied?: 'pdfa1' | 'unreadable' | 'protected';
 }
 
 /** Engine result plus the worker's owner-restriction flags. */
 export interface QpdfCompressResult extends HyperWasmResult {
   restricted: boolean;
   restrictionsRemoved: boolean;
+  /** Present when black-and-white conversion was requested. */
+  blackAndWhite?: BwOutcome;
 }
 
 /** Everything one compression run needs; kept so the result view can re-run it. */
@@ -68,6 +97,8 @@ export interface CompressRunSettings {
   targetBytes: number | undefined;
   /** "Override content protection" for owner-restricted PDFs. */
   removeRestrictions: boolean;
+  /** "Scanned document: convert to black and white". */
+  blackAndWhite: boolean;
 }
 
 export type CompressLockStatus =

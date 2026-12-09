@@ -45,6 +45,9 @@ unreadable file.
 - **Remove pages you do not need** with [Delete PDF Pages](/delete-pdf-pages/) — blank backs of scans and
   duplicate pages are common culprits.
 - **Convert colour scans to greyscale** with [PDF to Greyscale](/pdf-to-greyscale/) if colour is not needed.
+- **Turn text scans into black and white.** In [Compress PDF](/compress-pdf/), tick “Scanned document: convert to
+  black and white”. Scanned letters, statements and forms usually become several times smaller and often easier to
+  read, but colour, photos and stamps are lost or turned black or white.
 - **Split the document** into parts with [Split PDF](/split-pdf/) when a portal accepts several files.
 - **Re-scan at a lower resolution.** For text documents, 200–300 dpi is usually plenty.
 

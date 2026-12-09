@@ -235,7 +235,12 @@ export async function compressWithHyper(
       trText('This file is not a valid PDF.')
     );
   }
-  const { removeRestrictions, ...options } = request;
+  const { removeRestrictions, blackAndWhite, ...options } = request;
+  if (blackAndWhite) {
+    // Qpdf.ca's own pre-step; it calls back here for the engine passes.
+    const { compressBlackAndWhite } = await import('./compress-bw.js');
+    return compressBlackAndWhite(pdf, request);
+  }
   const message = await postToHyper(
     (id) => ({
       id,

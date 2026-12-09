@@ -40,6 +40,22 @@
   </div>
 
   <div class="qp-cmp-group">
+    <label class="qp-cmp-check qp-cmp-bw">
+      <input type="checkbox" id="bw-scan" autocomplete="off" aria-describedby="bw-scan-help" />
+      <span>
+        <span class="qp-cmp-check-title">Scanned document: convert to black and white</span>
+        <span class="qp-cmp-hint" id="bw-scan-help">
+          Much smaller and sharper for text scans such as statements, letters and forms. Colour, photos, stamps and highlighter marks are lost or turned black or white. Pages that are not scans are left as they are.
+        </span>
+      </span>
+    </label>
+    <p id="bw-scan-hint" class="qp-cmp-suggest" role="status" hidden>
+      <i class="ph ph-lightbulb" aria-hidden="true"></i>
+      <span>This looks like a scanned document. Black and white usually makes it much smaller and easier to read.</span>
+    </p>
+  </div>
+
+  <div class="qp-cmp-group">
     <label for="target-size" class="qp-cmp-label">Target file size <span class="qp-opt">(optional)</span></label>
     <div class="qp-cmp-target">
       <input

@@ -112,6 +112,15 @@ def scanned_pdf(path, pages=3):
     c.save()
 
 
+def scan_mixed_pdf(scan, text, path):
+    """A scanned page followed by a text page (black and white on mixed files)."""
+    w = PdfWriter()
+    w.add_page(PdfReader(scan).pages[0])
+    w.add_page(PdfReader(text).pages[0])
+    with open(path, "wb") as f:
+        w.write(f)
+
+
 def form_pdf(path):
     c = canvas.Canvas(path, pagesize=LETTER)
     c.setFont("Helvetica-Bold", 18)
@@ -326,6 +335,7 @@ if __name__ == "__main__":
     text_pdf(p("multipage-40.pdf"), pages=40, title="Forty Page Document")
     image_pdf(p("image-heavy.pdf"))
     scanned_pdf(p("scanned.pdf"))
+    scan_mixed_pdf(p("scanned.pdf"), p("text.pdf"), p("scan-mixed.pdf"))
     form_pdf(p("form.pdf"))
     encrypt(p("text.pdf"), p("encrypted.pdf"))
     restrict(p("text.pdf"), p("restricted.pdf"))

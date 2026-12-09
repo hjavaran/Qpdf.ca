@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   verifyHyperPassword: vi.fn(),
   showAlert: vi.fn(),
   downloadFile: vi.fn(),
+  compressBlackAndWhite: vi.fn(),
+  detectScannedPdf: vi.fn(),
 }));
 
 const page = vi.hoisted(() => ({ ready: null as (() => void) | null }));
@@ -23,6 +25,11 @@ vi.mock('../js/utils/compress.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../js/utils/compress.js')>()),
   compressWithHyper: mocks.compressWithHyper,
   verifyHyperPassword: mocks.verifyHyperPassword,
+}));
+
+vi.mock('../js/utils/compress-bw.js', () => ({
+  compressBlackAndWhite: mocks.compressBlackAndWhite,
+  detectScannedPdf: mocks.detectScannedPdf,
 }));
 
 vi.mock('../js/ui.js', () => ({
@@ -143,6 +150,18 @@ beforeEach(async () => {
       !new TextDecoder().decode(pdf).includes('locked') || password === PASSWORD
   );
   mocks.compressWithHyper.mockResolvedValue(result());
+  mocks.detectScannedPdf.mockImplementation(async (pdf: ArrayBuffer) =>
+    new TextDecoder().decode(pdf).includes('scan')
+  );
+  mocks.compressBlackAndWhite.mockImplementation(
+    async (_pdf: ArrayBuffer, _request: unknown, onProgress) => {
+      onProgress({ phase: 'convert', page: 1, pages: 2 });
+      onProgress({ phase: 'compress' });
+      return result({
+        blackAndWhite: { pages: 2, converted: 2, skipped: {} },
+      });
+    }
+  );
   await openPage();
 });
 
@@ -449,5 +468,144 @@ describe('Compress PDF page', () => {
       ?.click();
     expect(cards()).toHaveLength(1);
     expect(cardText('a.pdf')).toContain('a.pdf');
+  });
+  describe('Scanned document: black and white', () => {
+    const SCAN_BODY = '%PDF-1.7 scan';
+    const bwInput = () =>
+      document.getElementById('bw-scan') as HTMLInputElement;
+    const hint = () => document.getElementById('bw-scan-hint') as HTMLElement;
+    const resultText = () =>
+      document.getElementById('qp-compress-result')?.textContent ?? '';
+    const bwRequest = () =>
+      mocks.compressBlackAndWhite.mock.calls[
+        mocks.compressBlackAndWhite.mock.calls.length - 1
+      ][1];
+
+    it('suggests it for a scan, not for other PDFs, and hides once chosen', async () => {
+      addFiles(pdfFile('text.pdf'));
+      await vi.waitFor(() =>
+        expect(mocks.detectScannedPdf).toHaveBeenCalledTimes(1)
+      );
+      await Promise.resolve();
+      expect(hint().hidden).toBe(true);
+      addFiles(pdfFile('statement.pdf', SCAN_BODY));
+      await vi.waitFor(() => expect(hint().hidden).toBe(false));
+      expect(hint().textContent).toContain(
+        'This looks like a scanned document'
+      );
+      bwInput().click();
+      expect(hint().hidden).toBe(true);
+      bwInput().click();
+      expect(hint().hidden).toBe(false);
+    });
+
+    it('drops the suggestion when the scan is removed', async () => {
+      addFiles(pdfFile('statement.pdf', SCAN_BODY));
+      await vi.waitFor(() => expect(hint().hidden).toBe(false));
+      document
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove statement.pdf"]'
+        )
+        ?.click();
+      await vi.waitFor(() => expect(hint().hidden).toBe(true));
+    });
+
+    it('is off by default and compresses normally', async () => {
+      addFiles(pdfFile('statement.pdf', SCAN_BODY));
+      await vi.waitFor(() =>
+        expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+      );
+      expect(bwInput().checked).toBe(false);
+      clickCompress();
+      await waitForResult();
+      expect(mocks.compressBlackAndWhite).not.toHaveBeenCalled();
+      expect(lastRequest().blackAndWhite).toBe(false);
+    });
+
+    it('sends the option, reports the pages and keeps it on "Make it smaller"', async () => {
+      mocks.compressBlackAndWhite.mockResolvedValueOnce(
+        result({
+          blackAndWhite: { pages: 3, converted: 2, skipped: { 'not-scan': 1 } },
+        })
+      );
+      addFiles(pdfFile('statement.pdf', SCAN_BODY));
+      await vi.waitFor(() =>
+        expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+      );
+      bwInput().click();
+      clickCompress();
+      await waitForResult();
+      expect(mocks.compressWithHyper).not.toHaveBeenCalled();
+      expect(bwRequest()).toMatchObject({ blackAndWhite: true });
+      expect(resultText()).toContain(
+        'Converted 2 of 3 pages to black and white. Left as they were: 1 with text or drawings.'
+      );
+      bwInput().click(); // the re-run uses the settings of the last run
+      (
+        document.getElementById('qp-compress-smaller') as HTMLButtonElement
+      ).click();
+      await vi.waitFor(() =>
+        expect(mocks.compressBlackAndWhite).toHaveBeenCalledTimes(2)
+      );
+      expect(bwRequest()).toMatchObject({ blackAndWhite: true });
+      expect(bwInput().checked).toBe(true);
+    });
+
+    it('hides the level buttons when every page became black and white', async () => {
+      addFiles(pdfFile('statement.pdf', SCAN_BODY));
+      await vi.waitFor(() =>
+        expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+      );
+      bwInput().click();
+      clickCompress();
+      await waitForResult();
+      expect(resultText()).toContain(
+        'Converted 2 of 2 pages to black and white.'
+      );
+      expect(document.getElementById('qp-compress-smaller')).toBeNull();
+      expect(document.getElementById('qp-compress-sharper')).toBeNull();
+    });
+
+    it('sums the pages of a batch', async () => {
+      addFiles(pdfFile('a.pdf', SCAN_BODY), pdfFile('b.pdf'));
+      await vi.waitFor(() =>
+        expect(mocks.verifyHyperPassword).toHaveBeenCalledTimes(2)
+      );
+      mocks.compressBlackAndWhite
+        .mockResolvedValueOnce(
+          result({ blackAndWhite: { pages: 2, converted: 2, skipped: {} } })
+        )
+        .mockResolvedValueOnce(
+          result({
+            blackAndWhite: {
+              pages: 1,
+              converted: 0,
+              skipped: { 'not-scan': 1 },
+            },
+          })
+        );
+      bwInput().click();
+      clickCompress();
+      await waitForResult();
+      expect(mocks.compressBlackAndWhite).toHaveBeenCalledTimes(2);
+      expect(resultText()).toContain(
+        'Converted 2 of 3 pages to black and white.'
+      );
+      expect(document.getElementById('qp-compress-smaller')).not.toBeNull();
+    });
+
+    it('is cleared by "Compress another file"', async () => {
+      addFiles(pdfFile('statement.pdf', SCAN_BODY));
+      await vi.waitFor(() =>
+        expect(mocks.verifyHyperPassword).toHaveBeenCalled()
+      );
+      bwInput().click();
+      clickCompress();
+      await waitForResult();
+      (
+        document.getElementById('qp-compress-again') as HTMLButtonElement
+      ).click();
+      expect(bwInput().checked).toBe(false);
+    });
   });
 });

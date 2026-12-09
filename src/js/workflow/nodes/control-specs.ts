@@ -95,6 +95,7 @@ const CONTROL_SPECS: Record<string, Record<string, WorkflowControlSpec>> = {
     ),
     targetKilobytes: numberSpec(0, 1048576, 1),
     convertToGrayscale: BOOLEAN,
+    blackAndWhite: BOOLEAN,
   },
   CropNode: {
     top: PAGE_COORDINATE,

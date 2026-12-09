@@ -111,4 +111,16 @@ describe('CompressNode', () => {
     expect(compressWithHyper.mock.calls[0][0]).not.toBe(input.bytes.buffer);
     expect(Array.from(input.bytes)).toEqual(before);
   });
+  it('asks for black and white only when the box is ticked', async () => {
+    const node = new CompressNode();
+    setText(node, 'blackAndWhite', 'true');
+
+    await node.data({ pdf: [await pdfInput('scan.pdf')] });
+
+    expect(compressWithHyper).toHaveBeenCalledWith(expect.any(ArrayBuffer), {
+      options: compressPresetOptions('medium', { grayscale: false }),
+      targetSizeBytes: undefined,
+      blackAndWhite: true,
+    });
+  });
 });

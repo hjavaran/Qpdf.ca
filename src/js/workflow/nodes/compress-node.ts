@@ -35,6 +35,11 @@ export class CompressNode extends BaseWorkflowNode {
       'convertToGrayscale',
       new ClassicPreset.InputControl('text', { initial: 'false' })
     );
+    // "Scanned document: convert to black and white" (scanned pages only).
+    this.addControl(
+      'blackAndWhite',
+      new ClassicPreset.InputControl('text', { initial: 'false' })
+    );
   }
 
   sanitizeControlValue(key: string, value: unknown): unknown {
@@ -68,6 +73,8 @@ export class CompressNode extends BaseWorkflowNode {
     );
     const grayscale =
       this.getTextControl('convertToGrayscale', 'false') === 'true';
+    const blackAndWhite =
+      this.getTextControl('blackAndWhite', 'false') === 'true';
     const targetSizeBytes = targetSizeToBytes(
       this.getNumberControl('targetKilobytes', 0),
       'kb'
@@ -80,6 +87,7 @@ export class CompressNode extends BaseWorkflowNode {
         const result = await compressWithHyper(input.bytes.slice().buffer, {
           options: compressPresetOptions(level, { grayscale }),
           targetSizeBytes,
+          ...(blackAndWhite ? { blackAndWhite } : {}),
         });
         const pdfBytes = result.data;
         const document = await loadPdfDocument(pdfBytes);
